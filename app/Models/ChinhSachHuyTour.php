@@ -6,10 +6,11 @@ use App\Traits\HasAutoStringCode;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class ChinhSachHuyTour extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
     use HasAutoStringCode;
 
     public const CODE_PREFIX = 'CS';

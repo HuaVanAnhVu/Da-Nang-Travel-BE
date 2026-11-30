@@ -24,7 +24,7 @@ class DoiTacTuyenDiemController extends Controller
         $maTour = $request->input('ma_tour');
 
         $tours = TourDuLich::where('ma_doi_tac', $maDoiTac)
-            ->select('ma_tour', 'ten_tour', 'diem_tap_trung', 'vi_tri_cu_the', 'diem_don_phu', 'hinh_anh', 'so_ngay', 'gia_nguoi_lon')
+            ->select('ma_tour', 'ten_tour', 'diem_tap_trung', 'vi_tri_cu_the', 'diem_don_phu', 'hinh_anh', 'so_ngay', 'gia_nguoi_lon', 'trang_thai_duyet', 'trang_thai', 'ly_do_tu_choi')
             ->orderBy('ma_tour', 'asc')
             ->get();
 
@@ -99,13 +99,16 @@ class DoiTacTuyenDiemController extends Controller
                 'tours'      => $tours,
                 'tour_chon'  => $maTour,
                 'tour_info'  => $selectedTour ? [
-                    'ma_tour'        => $selectedTour->ma_tour,
-                    'ten_tour'       => $selectedTour->ten_tour,
-                    'diem_tap_trung' => $selectedTour->diem_tap_trung,
-                    'vi_tri_cu_the'  => $selectedTour->vi_tri_cu_the,
-                    'diem_don_phu'   => $diemDonPhuList,
-                    'vi_do'          => $hubLat,
-                    'kinh_do'        => $hubLng,
+                    'ma_tour'          => $selectedTour->ma_tour,
+                    'ten_tour'         => $selectedTour->ten_tour,
+                    'diem_tap_trung'   => $selectedTour->diem_tap_trung,
+                    'vi_tri_cu_the'    => $selectedTour->vi_tri_cu_the,
+                    'diem_don_phu'     => $diemDonPhuList,
+                    'vi_do'            => $hubLat,
+                    'kinh_do'          => $hubLng,
+                    'trang_thai_duyet' => $selectedTour->trang_thai_duyet,
+                    'trang_thai'       => $selectedTour->trang_thai,
+                    'ly_do_tu_choi'    => $selectedTour->ly_do_tu_choi,
                 ] : null,
                 'stops'      => $stops,
                 'all_places' => $allPlaces,
@@ -140,6 +143,23 @@ class DoiTacTuyenDiemController extends Controller
                 ->first();
         }
         return null;
+    }
+
+    /**
+     * Đưa tour về trạng thái chờ Admin kiểm duyệt lại sau khi đối tác chỉnh sửa lộ trình / điểm đón
+     */
+    private function guiLaiTourChoAdminKiemDuyet(TourDuLich $tour, \App\Models\HoSoDoiTac $doiTac, string $hanhDong): void
+    {
+        $tour->trang_thai_duyet = 'cho_duyet';
+        $tour->trang_thai = 0;
+        $tour->ly_do_tu_choi = null;
+        $tour->save();
+
+        ThongBaoController::taoThongBaoChoAdmin(
+            'Yêu cầu kiểm duyệt lại lộ trình tour',
+            "Đối tác '{$doiTac->ten_cong_ty}' vừa {$hanhDong} cho tour '{$tour->ten_tour}' và gửi lại để Ban Quản Trị kiểm duyệt.",
+            'kiem_duyet'
+        );
     }
 
     public function storeTuyenDiem(ThemMoiTuyenDiemRequest $request): JsonResponse
@@ -177,9 +197,11 @@ class DoiTacTuyenDiemController extends Controller
             'thu_tu'      => $request->thu_tu ?: ($maxOrder + 1),
         ]);
 
+        $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'thêm điểm dừng mới vào lộ trình');
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Đã thêm điểm dừng mới vào lộ trình tour thành công!',
+            'message' => 'Đã thêm điểm dừng mới và gửi lại tour để Admin kiểm duyệt!',
             'data'    => $tuyenDiem,
         ]);
     }
@@ -248,9 +270,16 @@ class DoiTacTuyenDiemController extends Controller
             $diaDiem->save();
         }
 
+        $tour = TourDuLich::where('ma_tour', $item->ma_tour)
+            ->where('ma_doi_tac', $doiTac->ma_doi_tac)
+            ->first();
+        if ($tour) {
+            $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'cập nhật thông tin điểm dừng');
+        }
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Cập nhật điểm dừng thành công!',
+            'message' => 'Đã cập nhật điểm dừng và gửi lại tour để Admin kiểm duyệt!',
             'data'    => $item
         ]);
     }
@@ -299,9 +328,11 @@ class DoiTacTuyenDiemController extends Controller
             }
         });
 
+        $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'cập nhật cấu hình thứ tự tuyến điểm');
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Đã lưu và cập nhật thứ tự lộ trình tuyến điểm thành công!',
+            'message' => 'Đã lưu cấu hình tuyến điểm và gửi lại tour để Admin kiểm duyệt!',
         ]);
     }
 
@@ -329,9 +360,11 @@ class DoiTacTuyenDiemController extends Controller
         }
         $tour->save();
 
+        $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'thay đổi điểm tập trung khởi hành');
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Cập nhật điểm tập trung khởi hành thành công!',
+            'message' => 'Đã cập nhật điểm tập trung và gửi lại tour để Admin kiểm duyệt!',
         ]);
     }
 
@@ -364,9 +397,11 @@ class DoiTacTuyenDiemController extends Controller
         $tour->diem_don_phu = $currentList;
         $tour->save();
 
+        $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'thêm điểm đón phụ');
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Đã thêm điểm đón trung chuyển thành công!',
+            'message' => 'Đã thêm điểm đón trung chuyển và gửi lại tour để Admin kiểm duyệt!',
             'data'    => $currentList
         ]);
     }
@@ -400,9 +435,11 @@ class DoiTacTuyenDiemController extends Controller
         $tour->diem_don_phu = $currentList;
         $tour->save();
 
+        $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'xóa điểm đón phụ');
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Đã xóa điểm đón phụ thành công!',
+            'message' => 'Đã xóa điểm đón phụ và gửi lại tour để Admin kiểm duyệt!',
             'data'    => $currentList
         ]);
     }
@@ -438,9 +475,16 @@ class DoiTacTuyenDiemController extends Controller
                 }
             });
 
+            $tour = TourDuLich::where('ma_tour', $maTour)
+                ->where('ma_doi_tac', $doiTac->ma_doi_tac)
+                ->first();
+            if ($tour) {
+                $this->guiLaiTourChoAdminKiemDuyet($tour, $doiTac, 'xóa điểm dừng khỏi lộ trình');
+            }
+
             return response()->json([
                 'status'  => 1,
-                'message' => 'Đã xóa điểm dừng khỏi lộ trình tour!',
+                'message' => 'Đã xóa điểm dừng và gửi lại tour để Admin kiểm duyệt!',
             ]);
         }
 

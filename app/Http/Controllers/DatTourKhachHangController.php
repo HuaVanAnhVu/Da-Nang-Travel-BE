@@ -375,7 +375,7 @@ class DatTourKhachHangController extends Controller
         $thanhTien = max(0, $tongTien - $soTienGiam);
         $isBanking = ($phuongThuc !== 'tien_mat');
 
-        return DB::transaction(function () use (
+        $result = DB::transaction(function () use (
             $user, $lich, $tour, $soNguoi, $tongTien, $soTienGiam, $thanhTien,
             $maVoucher, $ghiChu, $phuongThuc, $danhSachKhach, $giaNguoiLon, $isBanking
         ) {
@@ -479,33 +479,11 @@ class DatTourKhachHangController extends Controller
                 );
             }
 
-            // Gửi email xác nhận đặt tour về mail khách hàng
-            if (!empty($user->email)) {
-                try {
-                    sendMailJob::dispatch(
-                        $user->email,
-                        "[SmartTrip Đà Nẵng] Xác nhận đặt tour thành công #{$maDonHang}",
-                        'mail.thong_bao_dat_tour',
-                        [
-                            'tieu_de'        => 'XÁC NHẬN ĐẶT TOUR THÀNH CÔNG',
-                            'ho_va_ten'      => $user->ho_va_ten ?? 'Quý khách',
-                            'noi_dung'       => $noiDungThongBao,
-                            'ten_tour'       => $tour->ten_tour,
-                            'ngay_khoi_hanh' => $lich->ngay_khoi_hanh . ($lich->gio_khoi_hanh ? ' • ' . $lich->gio_khoi_hanh : ''),
-                            'so_nguoi'       => $soNguoi,
-                            'phuong_thuc'    => $phuongThucText,
-                            'thanh_tien'     => $thanhTien,
-                        ]
-                    );
-                } catch (\Throwable $mailEx) {
-                    Log::warning('Không thể gửi mail đặt tour: ' . $mailEx->getMessage());
-                }
-            }
-
-            return response()->json([
-                'status'  => 1,
-                'message' => $isBanking ? 'Đã tạo đơn đặt tour, vui lòng hoàn tất quét mã thanh toán!' : 'Đặt tour và xác nhận thanh toán thành công!',
-                'data'    => [
+            return [
+                'ma_don_hang'      => $maDonHang,
+                'noi_dung_tb'      => $noiDungThongBao,
+                'phuong_thuc_text' => $phuongThucText,
+                'payload'          => [
                     'ma_dat_tour'            => $datTour->ma_dat_tour,
                     'ma_hoa_don'             => $hoaDon->ma_hoa_don,
                     'ten_khach_hang'         => $user->ho_va_ten ?: (!empty($danhSachKhach[0]['ho_ten']) ? $danhSachKhach[0]['ho_ten'] : 'Khach hang'),
@@ -518,8 +496,38 @@ class DatTourKhachHangController extends Controller
                     'phuong_thuc_thanh_toan' => $methodNormalize,
                     'ngay_khoi_hanh'         => date('d/m/Y', strtotime($lich->ngay_khoi_hanh)),
                 ],
-            ], 200);
+            ];
         });
+
+        // Gửi email xác nhận sau khi đã trả response để SMTP trên môi trường deploy không làm treo request đặt tour
+        if (!empty($user->email)) {
+            try {
+                sendMailJob::dispatch(
+                    $user->email,
+                    "[SmartTrip Đà Nẵng] Xác nhận đặt tour thành công #{$result['ma_don_hang']}",
+                    'mail.thong_bao_dat_tour',
+                    [
+                        'ma_dat_tour'    => $result['ma_don_hang'],
+                        'tieu_de'        => 'XÁC NHẬN ĐẶT TOUR THÀNH CÔNG',
+                        'ho_va_ten'      => $user->ho_va_ten ?? 'Quý khách',
+                        'noi_dung'       => $result['noi_dung_tb'],
+                        'ten_tour'       => $tour->ten_tour,
+                        'ngay_khoi_hanh' => $lich->ngay_khoi_hanh . ($lich->gio_khoi_hanh ? ' • ' . $lich->gio_khoi_hanh : ''),
+                        'so_nguoi'       => $soNguoi,
+                        'phuong_thuc'    => $result['phuong_thuc_text'],
+                        'thanh_tien'     => $thanhTien,
+                    ]
+                )->afterResponse();
+            } catch (\Throwable $mailEx) {
+                Log::warning('Không thể gửi mail đặt tour: ' . $mailEx->getMessage());
+            }
+        }
+
+        return response()->json([
+            'status'  => 1,
+            'message' => $isBanking ? 'Đã tạo đơn đặt tour, vui lòng hoàn tất quét mã thanh toán!' : 'Đặt tour và xác nhận thanh toán thành công!',
+            'data'    => $result['payload'],
+        ], 200);
     }
 
     /**

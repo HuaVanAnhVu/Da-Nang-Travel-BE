@@ -32,19 +32,14 @@ return new class extends Migration
                 $table->text('ghi_chu')->nullable();
                 $table->timestamps();
                 $table->softDeletes();
-
-                // Ràng buộc khóa ngoại
-                $table->foreign('ma_doi_tac')->references('ma_doi_tac')->on('ho_so_doi_tacs')->onDelete('cascade');
-                $table->foreign('ma_nguoi_dung')->references('ma_nguoi_dung')->on('nguoi_dungs')->onDelete('set null');
             });
         }
 
-        // 2. Bổ sung ràng buộc khóa ngoại hướng dẫn viên vào bảng lịch khởi hành
+        // 2. Bổ sung cột hướng dẫn viên vào bảng lịch khởi hành (không tạo foreign key theo quy chuẩn)
         if (Schema::hasTable('lich_khoi_hanhs')) {
             Schema::table('lich_khoi_hanhs', function (Blueprint $table) {
                 if (!Schema::hasColumn('lich_khoi_hanhs', 'ma_huong_dan_vien')) {
                     $table->string('ma_huong_dan_vien', 50)->nullable()->after('ma_tour')->comment('Liên kết với nhan_vien_doi_tacs.ma_nhan_vien');
-                    $table->foreign('ma_huong_dan_vien')->references('ma_nhan_vien')->on('nhan_vien_doi_tacs')->onDelete('set null');
                 }
             });
         }

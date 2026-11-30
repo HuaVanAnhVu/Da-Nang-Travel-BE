@@ -7,6 +7,7 @@ use App\Http\Requests\UpdateTourRequest;
 use App\Models\TourDuLich;
 use App\Models\HoSoDoiTac;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class TourController extends Controller
@@ -306,10 +307,20 @@ class TourController extends Controller
             $tour->trang_thai_duyet = $trang_thai;
             if ($trang_thai === 'tu_choi') {
                 $tour->ly_do_tu_choi = $request->ly_do_tu_choi ?? 'Lịch trình hoặc thông tin giá tour chưa đạt yêu cầu.';
-            } else if ($trang_thai === 'can_bo_sung') {
+                $tour->trang_thai = 0;
+            } elseif ($trang_thai === 'can_bo_sung') {
                 $tour->ly_do_tu_choi = $request->ly_do_tu_choi ?? 'Cần bổ sung thêm thông tin chi tiết lộ trình hoặc chính sách tour.';
-            } else if ($trang_thai === 'da_duyet') {
+                $tour->trang_thai = 0;
+            } elseif ($trang_thai === 'da_duyet') {
                 $tour->ly_do_tu_choi = null;
+                $tour->trang_thai = 1;
+            } else {
+                $tour->trang_thai = 0;
+            }
+
+            $adminUser = Auth::guard('sanctum')->user();
+            if ($adminUser) {
+                $tour->nguoi_duyet_id = $adminUser->ma_nguoi_dung ?? $adminUser->ma_admin ?? null;
             }
             $tour->save();
 

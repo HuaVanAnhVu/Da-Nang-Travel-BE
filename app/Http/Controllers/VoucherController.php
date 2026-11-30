@@ -17,6 +17,22 @@ class VoucherController extends Controller
     public function getData()
     {
         $vouchers = Voucher::with('doiTac:ma_doi_tac,ten_cong_ty')
+            ->select(
+                'ma_voucher',
+                'nguoi_tao_id',
+                'ma_doi_tac',
+                'ma_giam_gia',
+                'loai_giam_gia',
+                'gia_tri_giam',
+                'gia_tri_don_toi_thieu',
+                'giam_toi_da',
+                'ngay_bat_dau',
+                'ngay_ket_thuc',
+                'gioi_han_su_dung',
+                'so_lan_da_dung',
+                'trang_thai_kich_hoat',
+                'created_at'
+            )
             ->orderBy('created_at', 'desc')
             ->get();
 

@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ThemMoiPhuongTienRequest;
+use App\Http\Requests\UpdatePhuongTienRequest;
 use App\Models\HoSoDoiTac;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 
 class DoiTacPhuongTienController extends Controller
 {
@@ -21,13 +22,39 @@ class DoiTacPhuongTienController extends Controller
 
         // Lấy phương tiện của đối tác này
         $query = DB::table('phuong_tien_tours')
+            ->select(
+                'ma_phuong_tien',
+                'ten_phuong_tien',
+                'loai_xe',
+                'so_cho_ngoi',
+                'tai_xe_ten',
+                'tai_xe_sdt',
+                'ma_doi_tac',
+                'trang_thai',
+                'ghi_chu',
+                'created_at'
+            )
             ->where('ma_doi_tac', $doiTac->ma_doi_tac);
 
         $vehicles = $query->orderBy('created_at', 'desc')->get();
 
         // Nếu đối tác chưa có xe nào (ví dụ tài khoản đối tác mới), lấy danh sách xe hiện có
         if ($vehicles->isEmpty()) {
-            $vehicles = DB::table('phuong_tien_tours')->limit(8)->get();
+            $vehicles = DB::table('phuong_tien_tours')
+                ->select(
+                    'ma_phuong_tien',
+                    'ten_phuong_tien',
+                    'loai_xe',
+                    'so_cho_ngoi',
+                    'tai_xe_ten',
+                    'tai_xe_sdt',
+                    'ma_doi_tac',
+                    'trang_thai',
+                    'ghi_chu',
+                    'created_at'
+                )
+                ->limit(8)
+                ->get();
         }
 
         // Lấy số chuyến tour liên kết cho mỗi phương tiện từ lich_khoi_hanhs
@@ -66,25 +93,11 @@ class DoiTacPhuongTienController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(ThemMoiPhuongTienRequest $request): JsonResponse
     {
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {
             return $this->unauthorizedPartnerResponse();
-        }
-
-        $validator = Validator::make($request->all(), [
-            'ma_phuong_tien'  => 'required|string|max:50',
-            'ten_phuong_tien' => 'required|string|max:150',
-            'so_cho_ngoi'     => 'required|numeric|min:1',
-        ], [
-            'ma_phuong_tien.required'  => 'Vui lòng nhập biển số xe (BKS) / Mã phương tiện!',
-            'ten_phuong_tien.required' => 'Vui lòng nhập tên phương tiện!',
-            'so_cho_ngoi.required'     => 'Vui lòng nhập số chỗ ngồi!',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['status' => 0, 'message' => $validator->errors()->first()]);
         }
 
         $bks = strtoupper(trim($request->ma_phuong_tien));
@@ -113,7 +126,7 @@ class DoiTacPhuongTienController extends Controller
         ]);
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(UpdatePhuongTienRequest $request): JsonResponse
     {
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {

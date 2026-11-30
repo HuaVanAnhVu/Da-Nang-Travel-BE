@@ -399,7 +399,7 @@ class CauHinhHeThongController extends Controller
             ->leftJoin('the_so_thichs as t', 'dt.ma_the', '=', 't.ma_the')
             ->leftJoin(DB::raw('(SELECT ma_dia_diem, AVG(so_sao) as avg_sao, COUNT(*) as so_dg FROM danh_gias WHERE deleted_at IS NULL GROUP BY ma_dia_diem) dg'), 'd.ma_dia_diem', '=', 'dg.ma_dia_diem')
             ->where(function ($q) {
-                $q->where('d.ma_danh_muc', 9)
+                $q->whereIn('d.ma_danh_muc', ['DM09', 9, '9'])
                   ->orWhere('dm.ten_danh_muc', 'like', '%khách sạn%')
                   ->orWhere('dm.ten_danh_muc', 'like', '%resort%')
                   ->orWhere('dm.ten_danh_muc', 'like', '%nghỉ dưỡng%');
@@ -679,6 +679,10 @@ class CauHinhHeThongController extends Controller
         usort($suggestedHotels, fn($a, $b) => $b['fitness_score'] <=> $a['fitness_score']);
         $bestHotel = count($suggestedHotels) > 0 ? $suggestedHotels[0] : null;
 
+        // Danh sách khách sạn ở gần cụm điểm tham quan (ưu tiên khoảng cách ngắn nhất)
+        $nearbyHotels = $suggestedHotels;
+        usort($nearbyHotels, fn($a, $b) => $a['khoang_cach_km'] <=> $b['khoang_cach_km']);
+
         // ── 8. Thống kê tổng hợp ─────────────────────────────────────────────
         $totalCostSelected = array_sum(array_column($selected, 'tong_gia'));
         $overallFitness    = count($selected) > 0
@@ -696,6 +700,7 @@ class CauHinhHeThongController extends Controller
             'phuong_tien'         => $phuongTien,
             'ds_diem_dung'        => $selected,
             'goi_y_khach_san'     => $suggestedHotels,
+            'khach_san_gan_nhat'  => $nearbyHotels,
             'khach_san_chon'      => $bestHotel,
             'tong_so_diem'        => count($selected),
             'tong_chi_phi'        => $totalCostSelected,

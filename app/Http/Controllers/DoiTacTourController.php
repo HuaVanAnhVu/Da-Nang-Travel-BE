@@ -175,7 +175,7 @@ class DoiTacTourController extends Controller
             'noi_dung_bao_gom'       => $request->noi_dung_bao_gom ?: 'Xe du lịch đời mới, HDV suốt tuyến, vé tham quan, nước suối.',
             'noi_dung_khong_bao_gom' => $request->noi_dung_khong_bao_gom ?: 'Chi phí cá nhân ngoài chương trình, tiền tip.',
             'trang_thai_duyet'       => 'cho_duyet',
-            'trang_thai'             => 1,
+            'trang_thai'             => 0,
         ]);
 
         // Đồng bộ danh sách điểm dừng lộ trình tour nếu có
@@ -204,12 +204,10 @@ class DoiTacTourController extends Controller
         }
 
         // Gửi thông báo đến Ban Quản Trị Admin
-        ThongBaoController::taoThongBao(
-            1,
+        ThongBaoController::taoThongBaoChoAdmin(
             'Đề xuất duyệt tour mới từ Đối tác',
             "Đối tác '{$doiTac->ten_cong_ty}' vừa gửi đề xuất duyệt tour mới: '{$tour->ten_tour}'.",
-            'kiem_duyet',
-            'admin'
+            'kiem_duyet'
         );
 
         return response()->json([
@@ -255,6 +253,10 @@ class DoiTacTourController extends Controller
             'vi_tri_cu_the'          => $request->vi_tri_cu_the ?? $tour->vi_tri_cu_the,
             'noi_dung_bao_gom'       => $request->noi_dung_bao_gom ?? $tour->noi_dung_bao_gom,
             'noi_dung_khong_bao_gom' => $request->noi_dung_khong_bao_gom ?? $tour->noi_dung_khong_bao_gom,
+            // Mọi cập nhật từ đối tác đều phải chuyển về chờ Admin kiểm duyệt lại và tạm ngưng mở bán
+            'trang_thai_duyet'       => 'cho_duyet',
+            'trang_thai'             => 0,
+            'ly_do_tu_choi'          => null,
         ]);
 
         // Đồng bộ danh sách điểm dừng lộ trình tour nếu có
@@ -283,9 +285,15 @@ class DoiTacTourController extends Controller
             }
         }
 
+        ThongBaoController::taoThongBaoChoAdmin(
+            'Yêu cầu kiểm duyệt lại tour từ Đối tác',
+            "Đối tác '{$doiTac->ten_cong_ty}' vừa cập nhật/bổ sung thông tin tour '{$tour->ten_tour}' và gửi lại để Ban Quản Trị kiểm duyệt.",
+            'kiem_duyet'
+        );
+
         return response()->json([
             'status'  => 1,
-            'message' => 'Cập nhật thông tin tour thành công!',
+            'message' => 'Đã cập nhật thông tin tour và gửi lại Ban Quản Trị kiểm duyệt!',
             'data'    => $tour,
         ]);
     }
@@ -339,6 +347,13 @@ class DoiTacTourController extends Controller
             ->first();
 
         if ($tour) {
+            if ($tour->trang_thai_duyet !== 'da_duyet') {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Tour chưa được Ban Quản Trị phê duyệt nên chưa thể bật/tắt trạng thái mở bán!',
+                ]);
+            }
+
             $tour->trang_thai = $tour->trang_thai == 1 ? 0 : 1;
             $tour->save();
 

@@ -41,6 +41,35 @@ class ThongBaoController extends Controller
     }
 
     /**
+     * Gửi thông báo đến toàn bộ Quản trị viên / Kiểm duyệt viên đang hoạt động
+     */
+    public static function taoThongBaoChoAdmin(
+        string $tieuDe,
+        string $noiDung,
+        string $loaiThongBao = 'kiem_duyet'
+    ): void {
+        try {
+            $adminUserIds = Admin::where('tinh_trang', 1)
+                ->whereNotNull('ma_nguoi_dung')
+                ->pluck('ma_nguoi_dung')
+                ->filter()
+                ->unique()
+                ->values()
+                ->toArray();
+
+            if (empty($adminUserIds)) {
+                $adminUserIds = ['ND01'];
+            }
+
+            foreach ($adminUserIds as $maNguoiNhan) {
+                self::taoThongBao($maNguoiNhan, $tieuDe, $noiDung, $loaiThongBao, 'admin');
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('Lỗi tạo thông báo cho Admin: ' . $e->getMessage());
+        }
+    }
+
+    /**
      * Resolve người dùng hiện tại từ Sanctum hoặc Bearer Token
      */
     private function resolveCurrentUser(Request $request)
@@ -92,7 +121,18 @@ class ThongBaoController extends Controller
         }
 
         // Lấy tối đa 50 thông báo mới nhất
-        $thongBaos = $query->orderBy('created_at', 'desc')->take(50)->get();
+        $thongBaos = $query->select(
+                'ma_thong_bao',
+                'ma_nguoi_nhan',
+                'tieu_de',
+                'noi_dung',
+                'loai_thong_bao',
+                'trang_thai',
+                'created_at'
+            )
+            ->orderBy('created_at', 'desc')
+            ->take(50)
+            ->get();
 
         $now = Carbon::now();
         $thongBaosMapped = $thongBaos->map(function ($tb) use ($now, $isAdmin, $isDoiTac) {

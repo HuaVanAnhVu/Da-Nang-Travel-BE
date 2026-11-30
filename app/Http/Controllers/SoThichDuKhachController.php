@@ -43,7 +43,9 @@ class SoThichDuKhachController extends Controller
     {
         $user = $this->resolveKhachHang($request);
 
-        $allTags = TheSoThich::orderBy('ma_the', 'asc')->get();
+        $allTags = TheSoThich::select('ma_the', 'ten_the', 'nhom_the', 'mo_ta')
+            ->orderBy('ma_the', 'asc')
+            ->get();
 
         $userPreferences = [];
         $latestPrefUpdate = null;

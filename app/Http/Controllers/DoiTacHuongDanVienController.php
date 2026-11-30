@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\ThemMoiHuongDanVienRequest;
+use App\Http\Requests\UpdateHuongDanVienRequest;
 use App\Models\HoSoDoiTac;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Validator;
 
 class DoiTacHuongDanVienController extends Controller
 {
@@ -21,6 +22,20 @@ class DoiTacHuongDanVienController extends Controller
 
         // Lấy danh sách hướng dẫn viên
         $guides = DB::table('nhan_vien_doi_tacs')
+            ->select(
+                'ma_nhan_vien',
+                'ho_ten',
+                'so_dien_thoai',
+                'email',
+                'so_the_huong_dan_vien',
+                'loai_the',
+                'ngon_ngu',
+                'kinh_nghiem_nam',
+                'chuyen_tuyen',
+                'anh_the',
+                'trang_thai',
+                'ghi_chu'
+            )
             ->where('ma_doi_tac', $doiTac->ma_doi_tac)
             ->whereNull('deleted_at')
             ->orderBy('ma_nhan_vien', 'desc')
@@ -86,23 +101,11 @@ class DoiTacHuongDanVienController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(ThemMoiHuongDanVienRequest $request): JsonResponse
     {
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {
             return $this->unauthorizedPartnerResponse();
-        }
-
-        $validator = Validator::make($request->all(), [
-            'ho_ten'        => 'required|string|max:255',
-            'so_dien_thoai' => 'required|string|max:20',
-        ], [
-            'ho_ten.required'        => 'Vui lòng nhập họ và tên hướng dẫn viên!',
-            'so_dien_thoai.required' => 'Vui lòng nhập số điện thoại liên hệ!',
-        ]);
-
-        if ($validator->fails()) {
-            return response()->json(['status' => 0, 'message' => $validator->errors()->first()]);
         }
 
         $soThe = $request->so_the_huong_dan_vien;
@@ -142,7 +145,7 @@ class DoiTacHuongDanVienController extends Controller
         ]);
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(UpdateHuongDanVienRequest $request): JsonResponse
     {
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {

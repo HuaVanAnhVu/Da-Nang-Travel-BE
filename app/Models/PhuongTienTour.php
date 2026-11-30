@@ -4,10 +4,14 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PhuongTienTour extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
+
+    public const TRANG_THAI_TAM_TAT   = 'ngung_hoat_dong';
+    public const TRANG_THAI_HOAT_DONG = 'hoat_dong';
 
     protected $table = 'phuong_tien_tours';
 

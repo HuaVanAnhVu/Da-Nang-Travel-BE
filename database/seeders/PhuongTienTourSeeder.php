@@ -2,8 +2,6 @@
 
 namespace Database\Seeders;
 
-use App\Models\PhuongTienTour;
-use App\Models\LichKhoiHanh;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
@@ -420,10 +418,11 @@ class PhuongTienTourSeeder extends Seeder
         ];
 
         // 1. Lưu hoặc cập nhật danh sách phương tiện
+        $now = now();
         foreach ($danhSachXe as $xe) {
-            PhuongTienTour::updateOrCreate(
+            DB::table('phuong_tien_tours')->updateOrInsert(
                 ['ma_phuong_tien' => $xe['ma_phuong_tien']],
-                $xe
+                array_merge($xe, ['updated_at' => $now, 'created_at' => $now])
             );
         }
 
@@ -439,7 +438,9 @@ class PhuongTienTourSeeder extends Seeder
             ->get()
             ->groupBy('ma_doi_tac');
 
-        $lichs = LichKhoiHanh::all();
+        $lichs = DB::table('lich_khoi_hanhs')
+            ->select('ma_lich_khoi_hanh', 'ma_tour')
+            ->get();
         foreach ($lichs as $idx => $lich) {
             $doiTacId = $tours[$lich->ma_tour] ?? 'DT01';
             
@@ -464,13 +465,16 @@ class PhuongTienTourSeeder extends Seeder
                 $hdvExp = $g->kinh_nghiem_nam . ' năm kinh nghiệm - ' . $g->so_the_huong_dan_vien;
             }
 
-            $lich->update([
-                'ma_phuong_tien'     => $xeKey,
-                'ma_huong_dan_vien'  => $hdvId,
-                'ten_huong_dan_vien' => $hdvTen,
-                'sdt_huong_dan_vien' => $hdvSdt,
-                'kinh_nghiem_hdv'    => $hdvExp,
-            ]);
+            DB::table('lich_khoi_hanhs')
+                ->where('ma_lich_khoi_hanh', $lich->ma_lich_khoi_hanh)
+                ->update([
+                    'ma_phuong_tien'     => $xeKey,
+                    'ma_huong_dan_vien'  => $hdvId,
+                    'ten_huong_dan_vien' => $hdvTen,
+                    'sdt_huong_dan_vien' => $hdvSdt,
+                    'kinh_nghiem_hdv'    => $hdvExp,
+                    'updated_at'         => $now,
+                ]);
         }
     }
 }

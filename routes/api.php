@@ -64,7 +64,8 @@ use App\Http\Controllers\LichTrinhController;
 // ─── TRANG CHỦ PUBLIC API (Không cần middleware) ──────────
 Route::prefix('trang-chu')->group(function () {
     Route::get('/get-data',             [TrangChuController::class, 'getData']);
-    Route::match(['get', 'post'], '/tim-kiem', [TrangChuController::class, 'timKiem']);
+    Route::get('/tim-kiem',             [TrangChuController::class, 'timKiem']);
+    Route::post('/tim-kiem',            [TrangChuController::class, 'timKiem']);
 });
 // ─── BẢN ĐỒ DU LỊCH PUBLIC API ──────────
 Route::prefix('ban-do')->group(function () {
@@ -123,7 +124,7 @@ Route::prefix('admin')->group(function () {
     });
 
     // Hồ Sơ Cá Nhân Quản Trị Viên (Admin Profile & Security)
-    Route::prefix('ho-so-ca-nhan')->group(function () {
+    Route::prefix('ho-so-ca-nhan')->middleware('checkLogin')->group(function () {
         Route::get('/get-data',                 [TaiKhoanAdminController::class, 'getHoSoCaNhan']);
         Route::post('/update',                  [TaiKhoanAdminController::class, 'updateHoSoCaNhan']);
         Route::post('/doi-mat-khau',            [TaiKhoanAdminController::class, 'doiMatKhauCaNhan']);
@@ -136,12 +137,9 @@ Route::prefix('admin')->group(function () {
         Route::get('/get-data',         [NguoiDungController::class, 'getData'])->middleware('checkLogin:1');
         Route::get('/select',           [NguoiDungController::class, 'getSelect'])->middleware('checkLogin:1');
         Route::post('/store',           [NguoiDungController::class, 'store'])->middleware('checkLogin:1');
-        Route::post('/create',          [NguoiDungController::class, 'create'])->middleware('checkLogin:1');
         Route::post('/delete',          [NguoiDungController::class, 'destroy'])->middleware('checkLogin:1');
-        Route::post('/destroy',         [NguoiDungController::class, 'destroy'])->middleware('checkLogin:1');
         Route::post('/update',          [NguoiDungController::class, 'update'])->middleware('checkLogin:1');
         Route::post('/change-status',   [NguoiDungController::class, 'changeStatus'])->middleware('checkLogin:1');
-        Route::post('/doi-trang-thai',  [NguoiDungController::class, 'doiTrangThai'])->middleware('checkLogin:1');
     });
 
     // Chức năng 2: Phân quyền Chức Vụ & Vai Trò (quan_ly_phan_quyen)
@@ -166,7 +164,6 @@ Route::prefix('admin')->group(function () {
     Route::prefix('phan-quyen')->group(function () {
         Route::get('/get-data',          [PhanQuyenController::class, 'getData'])->middleware('checkLogin:2');
         Route::get('/danh-sach-da-cap',  [PhanQuyenController::class, 'getQuyenDaCap'])->middleware('checkLogin:2');
-        Route::post('/danh-sach-da-cap', [PhanQuyenController::class, 'getQuyenDaCap'])->middleware('checkLogin:2');
         Route::post('/store',            [PhanQuyenController::class, 'store'])->middleware('checkLogin:2');
         Route::post('/delete',           [PhanQuyenController::class, 'destroy'])->middleware('checkLogin:2');
         Route::post('/cap-quyen',        [PhanQuyenController::class, 'capQuyen'])->middleware('checkLogin:2');

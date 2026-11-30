@@ -15,6 +15,9 @@ class NhanVienDoiTac extends Model
 
     public const CODE_PREFIX = 'NV';
 
+    public const TRANG_THAI_TAM_TAT   = 0;
+    public const TRANG_THAI_HOAT_DONG = 1;
+
     protected $table = 'nhan_vien_doi_tacs';
 
     protected $primaryKey = 'ma_nhan_vien';

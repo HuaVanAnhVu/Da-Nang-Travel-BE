@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\ThemMoiVoucherRequest;
+use App\Http\Requests\UpdateVoucherRequest;
 use App\Models\Voucher;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -207,7 +208,7 @@ class DoiTacVoucherController extends Controller
         ]);
     }
 
-    public function updateVoucher(Request $request): JsonResponse
+    public function updateVoucher(UpdateVoucherRequest $request): JsonResponse
     {
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {
@@ -252,7 +253,7 @@ class DoiTacVoucherController extends Controller
         ]);
     }
 
-    public function update(Request $request): JsonResponse
+    public function update(UpdateVoucherRequest $request): JsonResponse
     {
         return $this->updateVoucher($request);
     }

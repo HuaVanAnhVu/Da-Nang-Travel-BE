@@ -55,6 +55,20 @@ class DoiTacTaiKhoanController extends Controller
 
         // Lấy danh sách nhân viên từ bảng nhan_vien_doi_tacs
         $listNhanVien = DB::table('nhan_vien_doi_tacs')
+            ->select(
+                'ma_nhan_vien',
+                'ho_ten',
+                'email',
+                'so_dien_thoai',
+                'so_the_huong_dan_vien',
+                'loai_the',
+                'ngon_ngu',
+                'kinh_nghiem_nam',
+                'chuyen_tuyen',
+                'anh_the',
+                'trang_thai',
+                'ghi_chu'
+            )
             ->where('ma_doi_tac', $doiTac->ma_doi_tac)
             ->whereNull('deleted_at')
             ->orderBy('ma_nhan_vien', 'desc')
