@@ -50,13 +50,4 @@ class Admin extends Authenticatable
         return $this->mat_khau;
     }
 
-    public function nguoiDung()
-    {
-        return $this->belongsTo(NguoiDung::class, 'ma_nguoi_dung', 'ma_nguoi_dung');
-    }
-
-    public function chucVu()
-    {
-        return $this->belongsTo(ChucVu::class, 'ma_chuc_vu', 'ma_chuc_vu');
-    }
 }

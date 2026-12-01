@@ -52,23 +52,4 @@ class DiaDiem extends Model
         return $this->attributes['ma_dia_diem'] ?? null;
     }
 
-    public function danhMuc()
-    {
-        return $this->belongsTo(DanhMucDiaDiem::class, 'ma_danh_muc', 'ma_danh_muc');
-    }
-
-    public function quanHuyen()
-    {
-        return $this->belongsTo(QuanHuyen::class, 'ma_huyen_cu', 'ma_huyen');
-    }
-
-    public function xaPhuong()
-    {
-        return $this->belongsTo(XaPhuong::class, 'ma_xa', 'ma_xa');
-    }
-
-    public function thes()
-    {
-        return $this->belongsToMany(TheSoThich::class, 'dia_diem_thes', 'ma_dia_diem', 'ma_the');
-    }
 }

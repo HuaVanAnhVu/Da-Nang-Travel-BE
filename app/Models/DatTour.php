@@ -51,20 +51,4 @@ class DatTour extends Model
         return $this->attributes['ma_dat_tour'] ?? null;
     }
 
-    public function lichKhoiHanh()
-    {
-        return $this->belongsTo(LichKhoiHanh::class, 'ma_lich_khoi_hanh', 'ma_lich_khoi_hanh');
-    }
-
-    public function tour()
-    {
-        return $this->hasOneThrough(
-            TourDuLich::class,
-            LichKhoiHanh::class,
-            'ma_lich_khoi_hanh',
-            'ma_tour',
-            'ma_lich_khoi_hanh',
-            'ma_tour'
-        );
-    }
 }

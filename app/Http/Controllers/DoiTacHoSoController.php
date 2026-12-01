@@ -14,7 +14,7 @@ class DoiTacHoSoController extends Controller
 
     public function getHoSoData(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {

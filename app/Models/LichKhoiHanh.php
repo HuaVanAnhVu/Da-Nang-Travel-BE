@@ -24,7 +24,6 @@ class LichKhoiHanh extends Model
 
     public $timestamps = true;
 
-
     protected $fillable = [
         'ma_tour',
         'ma_phuong_tien',
@@ -40,23 +39,4 @@ class LichKhoiHanh extends Model
         'kinh_nghiem_hdv',
     ];
 
-    public function tour()
-    {
-        return $this->belongsTo(TourDuLich::class, 'ma_tour', 'ma_tour');
-    }
-
-    public function phuongTien()
-    {
-        return $this->belongsTo(PhuongTienTour::class, 'ma_phuong_tien', 'ma_phuong_tien');
-    }
-
-    public function huongDanVien()
-    {
-        return $this->belongsTo(NhanVienDoiTac::class, 'ma_huong_dan_vien', 'ma_nhan_vien');
-    }
-
-    public function datTours()
-    {
-        return $this->hasMany(DatTour::class, 'ma_lich_khoi_hanh', 'ma_lich_khoi_hanh');
-    }
 }

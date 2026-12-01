@@ -51,7 +51,7 @@ class DatTourKhachHangController extends Controller
      */
     public function khoiTao(Request $request)
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $user = $this->resolveKhachHang($request);
         $maTour = $request->ma_tour ?? $request->id;
@@ -87,21 +87,28 @@ class DatTourKhachHangController extends Controller
             ], 200);
         }
 
+        $this->donGiuChoHetHan();
+        $maNguoiDungHienTai = $user ? (string) $user->ma_nguoi_dung : null;
+
         // Lịch khởi hành còn chỗ (hỗ trợ cả trạng thái 'mo_ban', 'sap_khoi_hanh' và 1)
         $schedules = LichKhoiHanh::where('ma_tour', $tour->ma_tour)
             ->whereIn('trang_thai', ['mo_ban', 'sap_khoi_hanh', 1, '1'])
             ->where('so_cho_con_lai', '>', 0)
             ->orderBy('ngay_khoi_hanh', 'asc')
             ->get()
-            ->map(function ($sch) {
+            ->map(function ($sch) use ($maNguoiDungHienTai) {
+                $choKhacGiu = $this->tinhChoDangGiuBoiNguoiKhac($sch->ma_lich_khoi_hanh, $maNguoiDungHienTai);
+                $choKhaDung = max(0, (int) $sch->so_cho_con_lai - $choKhacGiu);
                 return [
                     'ma_lich_khoi_hanh'     => $sch->ma_lich_khoi_hanh,
                     'ngay_khoi_hanh'        => $sch->ngay_khoi_hanh ? date('d/m/Y', strtotime($sch->ngay_khoi_hanh)) : '',
                     'ngay_ket_thuc_du_kien' => $sch->ngay_ket_thuc_du_kien ? date('d/m/Y', strtotime($sch->ngay_ket_thuc_du_kien)) : '',
                     'ngay_khoi_hanh_raw'    => $sch->ngay_khoi_hanh,
                     'gio_khoi_hanh'         => $sch->gio_khoi_hanh ? substr($sch->gio_khoi_hanh, 0, 5) : '08:00',
-                    'so_cho_con_lai'        => (int)$sch->so_cho_con_lai,
-                    'tong_so_cho'           => (int)$sch->tong_so_cho,
+                    'so_cho_con_lai'        => $choKhaDung,
+                    'so_cho_goc'            => (int) $sch->so_cho_con_lai,
+                    'so_cho_dang_giu_khac'  => $choKhacGiu,
+                    'tong_so_cho'           => (int) $sch->tong_so_cho,
                     'ma_phuong_tien'        => $sch->ma_phuong_tien ?: 'Xe du lịch chuẩn',
                     'ten_huong_dan_vien'    => $sch->ten_huong_dan_vien ?: 'HDV Du Lịch Đà Nẵng',
                     'sdt_huong_dan_vien'    => $sch->sdt_huong_dan_vien ?: '0905123456',
@@ -315,22 +322,29 @@ class DatTourKhachHangController extends Controller
             ], 200);
         }
 
-        $lich = LichKhoiHanh::with('tour')->find($maLichKhoiHanh);
-        if (!$lich || !$lich->tour) {
+        $this->donGiuChoHetHan();
+
+        $lich = LichKhoiHanh::find($maLichKhoiHanh);
+        $tour = $lich ? TourDuLich::find($lich->ma_tour) : null;
+        if (!$lich || !$tour) {
             return response()->json([
                 'status'  => 0,
                 'message' => 'Lịch khởi hành không tồn tại.',
             ], 200);
         }
 
-        if ($lich->so_cho_con_lai < $soNguoi) {
+        $choKhacGiu = $this->tinhChoDangGiuBoiNguoiKhac($lich->ma_lich_khoi_hanh, (string) $user->ma_nguoi_dung);
+        $choKhaDung = max(0, (int) $lich->so_cho_con_lai - $choKhacGiu);
+
+        if ($choKhaDung < $soNguoi) {
+            $msgHetCho = $choKhaDung <= 0
+                ? 'Rất tiếc, lịch khởi hành này đã hết chỗ (đang có khách hàng khác tạm giữ chỗ trong 10 phút). Vui lòng chọn lịch khác!'
+                : "Hiện chỉ còn {$choKhaDung} chỗ trống khả dụng trên chuyến này (các chỗ khác đang được tạm giữ trong 10 phút).";
             return response()->json([
                 'status'  => 0,
-                'message' => "Chỉ còn {$lich->so_cho_con_lai} chỗ trống trên chuyến này.",
+                'message' => $msgHetCho,
             ], 200);
         }
-
-        $tour = $lich->tour;
         $giaNguoiLon = (float)($tour->gia_nguoi_lon ?? 0);
         $giaTreEm = (float)($tour->gia_tre_em ?? ($giaNguoiLon * 0.7));
         $giaEmBe = (float)($tour->gia_em_be ?? 0);
@@ -379,9 +393,19 @@ class DatTourKhachHangController extends Controller
             $user, $lich, $tour, $soNguoi, $tongTien, $soTienGiam, $thanhTien,
             $maVoucher, $ghiChu, $phuongThuc, $danhSachKhach, $giaNguoiLon, $isBanking
         ) {
+            $lichLocked = LichKhoiHanh::where('ma_lich_khoi_hanh', $lich->ma_lich_khoi_hanh)
+                ->lockForUpdate()
+                ->first();
+
+            $choKhacGiu = $this->tinhChoDangGiuBoiNguoiKhac($lichLocked->ma_lich_khoi_hanh, (string) $user->ma_nguoi_dung);
+            $choKhaDung = max(0, (int) $lichLocked->so_cho_con_lai - $choKhacGiu);
+            if ($choKhaDung < $soNguoi) {
+                return ['het_cho' => true, 'cho_kha_dung' => $choKhaDung];
+            }
+
             $datTour = DatTour::create([
                 'ma_nguoi_dung'        => $user->ma_nguoi_dung,
-                'ma_lich_khoi_hanh'    => $lich->ma_lich_khoi_hanh,
+                'ma_lich_khoi_hanh'    => $lichLocked->ma_lich_khoi_hanh,
                 'ma_voucher'           => $maVoucher,
                 'ngay_ap_dung_voucher' => $maVoucher ? now() : null,
                 'so_nguoi'             => $soNguoi,
@@ -392,7 +416,13 @@ class DatTourKhachHangController extends Controller
                 'ghi_chu'              => $ghiChu,
             ]);
 
-            $lich->decrement('so_cho_con_lai', $soNguoi);
+            $lichLocked->decrement('so_cho_con_lai', $soNguoi);
+
+            DB::table('giu_cho_tours')
+                ->where('ma_lich_khoi_hanh', $lichLocked->ma_lich_khoi_hanh)
+                ->where('ma_nguoi_dung', (string) $user->ma_nguoi_dung)
+                ->where('trang_thai', 'dang_giu')
+                ->update(['trang_thai' => 'da_dat', 'updated_at' => now()]);
             $maDonHang = $datTour->ma_dat_tour;
 
             if (!empty($danhSachKhach) && is_array($danhSachKhach)) {
@@ -499,6 +529,17 @@ class DatTourKhachHangController extends Controller
             ];
         });
 
+        if (!empty($result['het_cho'])) {
+            $conLai = (int) ($result['cho_kha_dung'] ?? 0);
+            $msg = $conLai <= 0
+                ? 'Rất tiếc, lịch khởi hành này đã hết chỗ (đang có khách hàng khác tạm giữ chỗ trong 10 phút). Vui lòng chọn lịch khác!'
+                : "Hiện chỉ còn {$conLai} chỗ trống khả dụng trên chuyến này (các chỗ khác đang được tạm giữ trong 10 phút).";
+            return response()->json([
+                'status'  => 0,
+                'message' => $msg,
+            ], 200);
+        }
+
         // Gửi email xác nhận sau khi đã trả response để SMTP trên môi trường deploy không làm treo request đặt tour
         if (!empty($user->email)) {
             try {
@@ -542,8 +583,7 @@ class DatTourKhachHangController extends Controller
 
         $maDatTour = $request->ma_dat_tour ?: $request->ma_don_hang;
 
-        $query = DatTour::with(['lichKhoiHanh.tour'])
-            ->where('ma_nguoi_dung', $user->ma_nguoi_dung);
+        $query = DatTour::where('ma_nguoi_dung', $user->ma_nguoi_dung);
 
         if ($maDatTour) {
             $query->where('ma_dat_tour', $maDatTour);
@@ -556,7 +596,8 @@ class DatTourKhachHangController extends Controller
             return response()->json(['status' => 0, 'message' => 'Không tìm thấy đơn đặt tour tương ứng.'], 200);
         }
 
-        $tour = $datTour->lichKhoiHanh ? $datTour->lichKhoiHanh->tour : null;
+        $lichKhoiHanh = LichKhoiHanh::find($datTour->ma_lich_khoi_hanh);
+        $tour = $lichKhoiHanh ? TourDuLich::find($lichKhoiHanh->ma_tour) : null;
         $tenTour = $tour ? $tour->ten_tour : 'Tour du lịch Đà Nẵng';
         $doiTac = ($tour && $tour->ma_doi_tac) ? HoSoDoiTac::find($tour->ma_doi_tac) : null;
         $tenDoiTac = $doiTac ? $doiTac->ten_cong_ty : 'Đối tác SmartTrip';
@@ -631,8 +672,7 @@ class DatTourKhachHangController extends Controller
             return response()->json(['status' => 0, 'message' => 'Thiếu mã đơn đặt tour.'], 200);
         }
 
-        $datTour = DatTour::with(['lichKhoiHanh.tour'])
-            ->where('ma_dat_tour', $maDatTour)
+        $datTour = DatTour::where('ma_dat_tour', $maDatTour)
             ->where('ma_nguoi_dung', $user->ma_nguoi_dung)
             ->first();
 
@@ -640,7 +680,8 @@ class DatTourKhachHangController extends Controller
             return response()->json(['status' => 0, 'message' => 'Không tìm thấy đơn đặt tour.'], 200);
         }
 
-        $tour = $datTour->lichKhoiHanh ? $datTour->lichKhoiHanh->tour : null;
+        $lichKhoiHanh = LichKhoiHanh::find($datTour->ma_lich_khoi_hanh);
+        $tour = $lichKhoiHanh ? TourDuLich::find($lichKhoiHanh->ma_tour) : null;
         $doiTac = ($tour && $tour->ma_doi_tac) ? HoSoDoiTac::find($tour->ma_doi_tac) : null;
         $hoaDon = HoaDon::where('ma_dat_tour', $datTour->ma_dat_tour)->first();
 
@@ -664,7 +705,7 @@ class DatTourKhachHangController extends Controller
      */
     public function danhSach(Request $request)
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $user = $this->resolveKhachHang($request);
         if (!$user) {
@@ -778,12 +819,11 @@ class DatTourKhachHangController extends Controller
      */
     public function chiTiet(Request $request)
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $id = $request->ma_dat_tour ?? $request->id;
 
-        $order = DatTour::with(['lichKhoiHanh.tour', 'lichKhoiHanh.tour.doiTac'])
-            ->where('dat_tours.ma_dat_tour', $id)
+        $order = DatTour::where('dat_tours.ma_dat_tour', $id)
             ->first();
 
         if (!$order) {
@@ -792,6 +832,16 @@ class DatTourKhachHangController extends Controller
                 'message' => 'Không tìm thấy thông tin đơn đặt tour.',
             ], 200);
         }
+
+        $lich = LichKhoiHanh::find($order->ma_lich_khoi_hanh);
+        if ($lich) {
+            $tour = TourDuLich::find($lich->ma_tour);
+            if ($tour) {
+                $tour->doi_tac = $tour->ma_doi_tac ? HoSoDoiTac::find($tour->ma_doi_tac) : null;
+            }
+            $lich->tour = $tour;
+        }
+        $order->lich_khoi_hanh = $lich;
 
         $passengers = KhachThamGiaTour::where('ma_dat_tour', $order->ma_dat_tour)->get();
         $invoice = HoaDon::where('ma_dat_tour', $order->ma_dat_tour)->first();
@@ -825,7 +875,7 @@ class DatTourKhachHangController extends Controller
         $maDatTour = $request->ma_dat_tour ?? $request->id;
         $lyDoHuy = $request->ly_do_huy ?? 'Kế hoạch cá nhân thay đổi';
 
-        $datTour = DatTour::with('lichKhoiHanh')->find($maDatTour);
+        $datTour = DatTour::find($maDatTour);
         if (!$datTour) {
             return response()->json([
                 'status'  => 0,
@@ -847,7 +897,7 @@ class DatTourKhachHangController extends Controller
             ], 200);
         }
 
-        $lich = $datTour->lichKhoiHanh;
+        $lich = LichKhoiHanh::find($datTour->ma_lich_khoi_hanh);
         $gioKhoiHanh = Carbon::parse($lich->ngay_khoi_hanh . ' ' . ($lich->gio_khoi_hanh ?? '08:00:00'));
         $gioConLai = now()->diffInHours($gioKhoiHanh, false);
 
@@ -917,5 +967,136 @@ class DatTourKhachHangController extends Controller
                 'so_tien_hoan_lai' => $soTienHoan,
             ],
         ], 200);
+    }
+
+    /**
+     * Tạm giữ chỗ trong 10 phút khi khách hàng chọn lịch khởi hành để đặt tour.
+     */
+    public function giuChoTam(Request $request)
+    {
+        $user = $this->resolveKhachHang($request);
+        if (!$user) {
+            return response()->json(['status' => 0, 'message' => 'Vui lòng đăng nhập để giữ chỗ.'], 200);
+        }
+
+        $maLich = $request->ma_lich_khoi_hanh;
+        $soNguoi = max(1, (int) ($request->so_nguoi ?? 1));
+        if (!$maLich) {
+            return response()->json(['status' => 0, 'message' => 'Thiếu mã lịch khởi hành.'], 200);
+        }
+
+        $this->donGiuChoHetHan();
+
+        $ketQua = DB::transaction(function () use ($maLich, $soNguoi, $user) {
+            $lich = LichKhoiHanh::where('ma_lich_khoi_hanh', $maLich)->lockForUpdate()->first();
+            if (!$lich) {
+                return ['status' => 0, 'message' => 'Lịch khởi hành không tồn tại.'];
+            }
+
+            $choKhacGiu = $this->tinhChoDangGiuBoiNguoiKhac($lich->ma_lich_khoi_hanh, (string) $user->ma_nguoi_dung);
+            $choKhaDung = max(0, (int) $lich->so_cho_con_lai - $choKhacGiu);
+
+            if ($choKhaDung < $soNguoi) {
+                $msg = $choKhaDung <= 0
+                    ? 'Rất tiếc, lịch khởi hành này hiện đã hết chỗ (đang có khách hàng khác giữ chỗ trong 10 phút). Vui lòng chọn lịch khác!'
+                    : "Lịch khởi hành này chỉ còn {$choKhaDung} chỗ trống khả dụng (các chỗ khác đang được tạm giữ trong 10 phút).";
+                return [
+                    'status'          => 0,
+                    'het_cho'         => true,
+                    'so_cho_kha_dung' => $choKhaDung,
+                    'message'         => $msg,
+                ];
+            }
+
+            // Hủy các giữ chỗ cũ khác của chính user này (nếu đổi sang lịch/số lượng mới)
+            DB::table('giu_cho_tours')
+                ->where('ma_nguoi_dung', (string) $user->ma_nguoi_dung)
+                ->where('trang_thai', 'dang_giu')
+                ->where('ma_lich_khoi_hanh', '!=', $lich->ma_lich_khoi_hanh)
+                ->update(['trang_thai' => 'huy', 'updated_at' => now()]);
+
+            $hetHanLuc = now()->addMinutes(10);
+            $dangGiu = DB::table('giu_cho_tours')
+                ->where('ma_lich_khoi_hanh', $lich->ma_lich_khoi_hanh)
+                ->where('ma_nguoi_dung', (string) $user->ma_nguoi_dung)
+                ->where('trang_thai', 'dang_giu')
+                ->first();
+
+            if ($dangGiu) {
+                DB::table('giu_cho_tours')
+                    ->where('id', $dangGiu->id)
+                    ->update([
+                        'so_cho_giu'  => $soNguoi,
+                        'het_han_luc' => $hetHanLuc,
+                        'updated_at'  => now(),
+                    ]);
+            } else {
+                DB::table('giu_cho_tours')->insert([
+                    'ma_lich_khoi_hanh' => $lich->ma_lich_khoi_hanh,
+                    'ma_nguoi_dung'     => (string) $user->ma_nguoi_dung,
+                    'so_cho_giu'        => $soNguoi,
+                    'het_han_luc'       => $hetHanLuc,
+                    'trang_thai'        => 'dang_giu',
+                    'created_at'        => now(),
+                    'updated_at'        => now(),
+                ]);
+            }
+
+            return [
+                'status'          => 1,
+                'message'         => "Đã tạm giữ {$soNguoi} chỗ cho bạn trong 10 phút.",
+                'so_cho_giu'      => $soNguoi,
+                'so_cho_kha_dung' => $choKhaDung,
+                'so_giay_con_lai' => 600,
+                'het_han_luc'     => $hetHanLuc->toIso8601String(),
+            ];
+        });
+
+        return response()->json($ketQua, 200);
+    }
+
+    /**
+     * Hủy tạm giữ chỗ khi khách hàng thoát khỏi trang đặt tour.
+     */
+    public function huyGiuCho(Request $request)
+    {
+        $user = $this->resolveKhachHang($request);
+        if (!$user) {
+            return response()->json(['status' => 1]);
+        }
+
+        $query = DB::table('giu_cho_tours')
+            ->where('ma_nguoi_dung', (string) $user->ma_nguoi_dung)
+            ->where('trang_thai', 'dang_giu');
+
+        if ($request->filled('ma_lich_khoi_hanh')) {
+            $query->where('ma_lich_khoi_hanh', $request->ma_lich_khoi_hanh);
+        }
+
+        $query->update(['trang_thai' => 'huy', 'updated_at' => now()]);
+
+        return response()->json(['status' => 1]);
+    }
+
+    private function donGiuChoHetHan(): void
+    {
+        DB::table('giu_cho_tours')
+            ->where('trang_thai', 'dang_giu')
+            ->where('het_han_luc', '<=', now())
+            ->update(['trang_thai' => 'het_han', 'updated_at' => now()]);
+    }
+
+    private function tinhChoDangGiuBoiNguoiKhac(string $maLich, ?string $maNguoiDungHienTai = null): int
+    {
+        $query = DB::table('giu_cho_tours')
+            ->where('ma_lich_khoi_hanh', $maLich)
+            ->where('trang_thai', 'dang_giu')
+            ->where('het_han_luc', '>', now());
+
+        if ($maNguoiDungHienTai) {
+            $query->where('ma_nguoi_dung', '!=', $maNguoiDungHienTai);
+        }
+
+        return (int) $query->sum('so_cho_giu');
     }
 }

@@ -17,7 +17,7 @@ class ThongKeController extends Controller
 {
     public function getData(Request $request)
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $period = $request->period ?? 'all';
         $dateFrom = $request->date_from;
@@ -646,6 +646,61 @@ class ThongKeController extends Controller
                 'favorites'   => $favoritedPois,
                 'interests'   => $interestsDistribution
             ]
+        ]);
+    }
+
+    /**
+     * Số liệu thực tế hiển thị ở chân trang Admin Portal
+     */
+    public function chanTrangAdmin()
+    {
+        $soDoiTac = DB::table('ho_so_doi_tacs')
+            ->whereNull('deleted_at')
+            ->where('trang_thai_duyet', 'da_duyet')
+            ->count();
+
+        $soTourHoatDong = DB::table('tour_du_lichs')
+            ->whereNull('deleted_at')
+            ->where('trang_thai', 1)
+            ->where('trang_thai_duyet', 'da_duyet')
+            ->count();
+
+        $adminIds = DB::table('admins')
+            ->whereNull('deleted_at')
+            ->whereNotNull('ma_nguoi_dung')
+            ->pluck('ma_nguoi_dung')
+            ->all();
+
+        $adminEmails = DB::table('admins')
+            ->whereNull('deleted_at')
+            ->whereNotNull('email')
+            ->pluck('email')
+            ->all();
+
+        $daiDienDoiTacIds = DB::table('ho_so_doi_tacs')
+            ->whereNull('deleted_at')
+            ->whereNotNull('ma_nguoi_dai_dien')
+            ->pluck('ma_nguoi_dai_dien')
+            ->all();
+
+        $loaiTruIds = array_values(array_unique(array_merge($adminIds, $daiDienDoiTacIds)));
+
+        $khachHangQuery = DB::table('nguoi_dungs')->whereNull('deleted_at');
+        if (!empty($loaiTruIds)) {
+            $khachHangQuery->whereNotIn('ma_nguoi_dung', $loaiTruIds);
+        }
+        if (!empty($adminEmails)) {
+            $khachHangQuery->whereNotIn('email', $adminEmails);
+        }
+        $soKhachHang = $khachHangQuery->count();
+
+        return response()->json([
+            'status' => 1,
+            'data'   => [
+                'so_doi_tac'        => (int) $soDoiTac,
+                'so_tour_hoat_dong' => (int) $soTourHoatDong,
+                'so_khach_hang'     => (int) $soKhachHang,
+            ],
         ]);
     }
 }

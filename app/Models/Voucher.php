@@ -44,8 +44,4 @@ class Voucher extends Model
         return $this->attributes['ma_voucher'] ?? null;
     }
 
-    public function doiTac()
-    {
-        return $this->belongsTo(HoSoDoiTac::class, 'ma_doi_tac', 'ma_doi_tac');
-    }
 }

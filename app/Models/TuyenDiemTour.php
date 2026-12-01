@@ -18,15 +18,10 @@ class TuyenDiemTour extends Model
 
     public $timestamps = true;
 
-
     protected $fillable = [
         'ma_tour',
         'ma_dia_diem',
         'thu_tu',
     ];
 
-    public function tour()
-    {
-        return $this->belongsTo(TourDuLich::class, 'ma_tour', 'ma_tour');
-    }
 }

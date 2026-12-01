@@ -20,7 +20,7 @@ class DoiTacDatTourController extends Controller
 
     public function getDatTourData(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {

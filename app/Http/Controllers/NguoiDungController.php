@@ -722,7 +722,7 @@ class NguoiDungController extends Controller
         $user = $accessToken->tokenable;
 
         // Kiểm tra lại trạng thái tài khoản
-        if ((isset($user->is_xac_thuc) && (int) $user->is_xac_thuc === 0) || (int) $user->trang_thai === 0) {
+        if ((isset($user->is_kich_hoat) && (int) $user->is_kich_hoat === 0) || (int) $user->trang_thai === 0) {
             return response()->json([
                 'status'  => 0,
                 'message' => 'Tài khoản không hợp lệ hoặc đã bị tạm khoá.',

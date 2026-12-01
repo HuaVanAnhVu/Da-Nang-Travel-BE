@@ -15,7 +15,7 @@ class DoiTacKhachHangController extends Controller
 
     public function getKhachHangData(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {

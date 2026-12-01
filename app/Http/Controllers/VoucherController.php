@@ -16,8 +16,7 @@ class VoucherController extends Controller
      */
     public function getData()
     {
-        $vouchers = Voucher::with('doiTac:ma_doi_tac,ten_cong_ty')
-            ->select(
+        $vouchers = Voucher::select(
                 'ma_voucher',
                 'nguoi_tao_id',
                 'ma_doi_tac',
@@ -35,6 +34,15 @@ class VoucherController extends Controller
             )
             ->orderBy('created_at', 'desc')
             ->get();
+
+        $doiTacMap = HoSoDoiTac::select('ma_doi_tac', 'ten_cong_ty')
+            ->get()
+            ->keyBy('ma_doi_tac');
+
+        $vouchers->transform(function ($v) use ($doiTacMap) {
+            $v->doi_tac = $v->ma_doi_tac ? ($doiTacMap->get($v->ma_doi_tac) ?: null) : null;
+            return $v;
+        });
 
         // Lấy danh sách đối tác đang hoạt động để phục vụ form tạo/sửa
         $doiTacs = HoSoDoiTac::select('ma_doi_tac', 'ten_cong_ty')

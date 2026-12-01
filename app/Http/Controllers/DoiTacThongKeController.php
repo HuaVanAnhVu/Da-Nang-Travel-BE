@@ -15,7 +15,7 @@ class DoiTacThongKeController extends Controller
 
     public function getThongKe(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {
@@ -351,5 +351,38 @@ class DoiTacThongKeController extends Controller
     public function getData(Request $request): JsonResponse
     {
         return $this->getThongKe($request);
+    }
+
+    /**
+     * Số liệu thực tế hiển thị ở chân trang Đối tác Portal
+     */
+    public function chanTrangDoiTac(Request $request): JsonResponse
+    {
+        $doiTac = $this->getActiveDoiTac($request);
+        if (!$doiTac) {
+            return $this->unauthorizedPartnerResponse();
+        }
+        $maDoiTac = $doiTac->ma_doi_tac;
+
+        $soTour = DB::table('tour_du_lichs')
+            ->whereNull('deleted_at')
+            ->where('ma_doi_tac', $maDoiTac)
+            ->count();
+
+        $soVeXuat = DB::table('dat_tours')
+            ->join('lich_khoi_hanhs', 'dat_tours.ma_lich_khoi_hanh', '=', 'lich_khoi_hanhs.ma_lich_khoi_hanh')
+            ->join('tour_du_lichs', 'lich_khoi_hanhs.ma_tour', '=', 'tour_du_lichs.ma_tour')
+            ->whereNull('dat_tours.deleted_at')
+            ->where('tour_du_lichs.ma_doi_tac', $maDoiTac)
+            ->whereNotIn('dat_tours.trang_thai', ['da_huy', 'tu_choi'])
+            ->sum('dat_tours.so_nguoi');
+
+        return response()->json([
+            'status' => 1,
+            'data'   => [
+                'so_tour'    => (int) $soTour,
+                'so_ve_xuat' => (int) $soVeXuat,
+            ],
+        ]);
     }
 }

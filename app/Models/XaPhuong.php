@@ -20,7 +20,6 @@ class XaPhuong extends Model
 
     public $timestamps = true;
 
-
     protected $fillable = [
         'ma_xa',
         'ma_tinh',
@@ -30,13 +29,4 @@ class XaPhuong extends Model
         'dang_hoat_dong',
     ];
 
-    public function quanHuyen()
-    {
-        return $this->belongsTo(QuanHuyen::class, 'ma_huyen', 'ma_huyen');
-    }
-
-    public function diaDiems()
-    {
-        return $this->hasMany(DiaDiem::class, 'ma_xa', 'ma_xa');
-    }
 }

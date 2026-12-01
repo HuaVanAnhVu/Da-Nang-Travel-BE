@@ -32,8 +32,10 @@ class DoiTacPhuongTienController extends Controller
                 'ma_doi_tac',
                 'trang_thai',
                 'ghi_chu',
-                'created_at'
+                'created_at',
+                'updated_at'
             )
+            ->whereNull('deleted_at')
             ->where('ma_doi_tac', $doiTac->ma_doi_tac);
 
         $vehicles = $query->orderBy('created_at', 'desc')->get();
@@ -51,14 +53,17 @@ class DoiTacPhuongTienController extends Controller
                     'ma_doi_tac',
                     'trang_thai',
                     'ghi_chu',
-                    'created_at'
+                    'created_at',
+                    'updated_at'
                 )
+                ->whereNull('deleted_at')
                 ->limit(8)
                 ->get();
         }
 
         // Lấy số chuyến tour liên kết cho mỗi phương tiện từ lich_khoi_hanhs
         $assignedCounts = DB::table('lich_khoi_hanhs')
+            ->whereNull('deleted_at')
             ->select('ma_phuong_tien', DB::raw('count(*) as count_tours'))
             ->groupBy('ma_phuong_tien')
             ->pluck('count_tours', 'ma_phuong_tien');

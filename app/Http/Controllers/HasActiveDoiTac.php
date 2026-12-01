@@ -27,7 +27,7 @@ trait HasActiveDoiTac
         }
 
         if ($user) {
-            // 1. Nếu là đối tác đăng nhập trực tiếp theo mã người đại diện
+            // Chỉ cho phép tài khoản người đại diện đối tác đã được duyệt và đang hoạt động
             if (isset($user->ma_nguoi_dung)) {
                 $doiTac = HoSoDoiTac::where('ma_nguoi_dai_dien', $user->ma_nguoi_dung)
                     ->where('trang_thai_duyet', 'da_duyet')
@@ -37,37 +37,6 @@ trait HasActiveDoiTac
                     return $doiTac;
                 }
             }
-
-            // 2. Nếu là Admin hoặc có chỉ định mã đối tác qua query/header
-            $maDoiTacChiDinh = $request->query('ma_doi_tac') ?? $request->header('X-Doi-Tac-Id') ?? $request->input('ma_doi_tac');
-            if ($maDoiTacChiDinh) {
-                $doiTac = HoSoDoiTac::where('ma_doi_tac', $maDoiTacChiDinh)->first();
-                if ($doiTac) {
-                    return $doiTac;
-                }
-            }
-
-            // 3. Fallback cho tài khoản Admin kiểm thử portal đối tác
-            $isAdmin = ($user instanceof \App\Models\Admin) || in_array((string) ($user->ma_chuc_vu ?? ''), ['CV01', '1'], true);
-            if ($isAdmin) {
-                return HoSoDoiTac::where('trang_thai_duyet', 'da_duyet')
-                    ->where('trang_thai', 1)
-                    ->first() ?? HoSoDoiTac::first();
-            }
-        }
-
-        // 4. Fallback nếu có ma_doi_tac truyền qua request (tiện kiểm thử / preview)
-        $maDoiTacChiDinh = $request->query('ma_doi_tac') ?? $request->header('X-Doi-Tac-Id') ?? $request->input('ma_doi_tac');
-        if ($maDoiTacChiDinh) {
-            $doiTac = HoSoDoiTac::where('ma_doi_tac', $maDoiTacChiDinh)->first();
-            if ($doiTac) {
-                return $doiTac;
-            }
-        }
-
-        // 5. Fallback đối tác đầu tiên nếu môi trường local
-        if (app()->environment('local')) {
-            return HoSoDoiTac::where('trang_thai_duyet', 'da_duyet')->where('trang_thai', 1)->first() ?? HoSoDoiTac::first();
         }
 
         return null;

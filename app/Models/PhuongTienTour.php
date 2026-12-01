@@ -35,13 +35,4 @@ class PhuongTienTour extends Model
         'ghi_chu',
     ];
 
-    public function lichKhoiHanhs()
-    {
-        return $this->hasMany(LichKhoiHanh::class, 'ma_phuong_tien', 'ma_phuong_tien');
-    }
-
-    public function doiTac()
-    {
-        return $this->belongsTo(HoSoDoiTac::class, 'ma_doi_tac', 'ma_doi_tac');
-    }
 }

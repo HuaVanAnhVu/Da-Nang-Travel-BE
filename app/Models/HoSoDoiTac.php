@@ -58,13 +58,4 @@ class HoSoDoiTac extends Model
         return $this->attributes['ma_doi_tac'] ?? null;
     }
 
-    public function nguoiDaiDien()
-    {
-        return $this->belongsTo(NguoiDung::class, 'ma_nguoi_dai_dien', 'ma_nguoi_dung');
-    }
-
-    public function nhanViens()
-    {
-        return $this->hasMany(NhanVienDoiTac::class, 'ma_doi_tac', 'ma_doi_tac');
-    }
 }

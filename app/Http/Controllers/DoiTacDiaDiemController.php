@@ -28,7 +28,7 @@ class DoiTacDiaDiemController extends Controller
         $partnerUserIds = array_filter([$user?->ma_nguoi_dung, $doiTac->ma_nguoi_dai_dien]);
 
         // Prioritize proposals created by this partner, or proposals awaiting review / partner proposals
-        $places = DiaDiem::leftJoin('danh_muc_dia_diems', 'dia_diems.ma_danh_muc', '=', 'danh_muc_dia_diems.ma_danh_muc')
+        $diaDiems = DiaDiem::leftJoin('danh_muc_dia_diems', 'dia_diems.ma_danh_muc', '=', 'danh_muc_dia_diems.ma_danh_muc')
             ->select(
                 'dia_diems.ma_dia_diem',
                 'dia_diems.ma_dia_diem as id',
@@ -51,15 +51,31 @@ class DoiTacDiaDiemController extends Controller
                 'dia_diems.created_at',
                 'danh_muc_dia_diems.ten_danh_muc'
             )
-            ->with(['thes' => function ($q) {
-                $q->select('the_so_thichs.ma_the', 'the_so_thichs.ten_the');
-            }])
             ->where(function ($query) use ($partnerUserIds) {
                 $query->whereIn('dia_diems.nguoi_tao_id', $partnerUserIds)
                     ->orWhereIn('dia_diems.trang_thai_duyet', ['cho_duyet', 'can_bo_sung', 'tu_choi']);
             })
             ->orderBy('dia_diems.ma_dia_diem', 'desc')
             ->get();
+
+        $maDiaDiems = $diaDiems->pluck('ma_dia_diem')->filter()->values();
+        $thesByDiaDiem = $maDiaDiems->isEmpty()
+            ? collect()
+            : DiaDiemThe::join('the_so_thichs', 'dia_diem_thes.ma_the', '=', 'the_so_thichs.ma_the')
+                ->whereIn('dia_diem_thes.ma_dia_diem', $maDiaDiems)
+                ->select('dia_diem_thes.ma_dia_diem', 'the_so_thichs.ma_the', 'the_so_thichs.ten_the')
+                ->get()
+                ->groupBy('ma_dia_diem');
+
+        $diaDiems->transform(function ($item) use ($thesByDiaDiem) {
+            $item->thes = $thesByDiaDiem->get($item->ma_dia_diem, collect())->map(function ($t) {
+                return [
+                    'ma_the'  => $t->ma_the,
+                    'ten_the' => $t->ten_the,
+                ];
+            })->values();
+            return $item;
+        });
 
         $danhMucs = DanhMucDiaDiem::select('ma_danh_muc', 'ten_danh_muc')->get();
 
@@ -80,7 +96,7 @@ class DoiTacDiaDiemController extends Controller
 
         return response()->json([
             'status'      => 1,
-            'data'        => $places,
+            'data'        => $diaDiems,
             'danh_mucs'   => $danhMucs,
             'quan_huyens' => $quanHuyens,
             'xa_phuongs'  => $xaPhuongs,

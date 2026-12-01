@@ -19,7 +19,7 @@ class TrangChuController extends Controller
      */
     public function getData(Request $request)
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         // 1. Danh sách địa điểm nổi bật Đà Nẵng
         $diaDiemNoiBat = DiaDiem::leftJoin('danh_muc_dia_diems', 'dia_diems.ma_danh_muc', '=', 'danh_muc_dia_diems.ma_danh_muc')

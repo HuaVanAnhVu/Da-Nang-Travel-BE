@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
-class GeoapifyController extends Controller
+class TimKiemDiaDiemController extends Controller
 {
     public function goiYDiaChi(Request $request): JsonResponse
     {

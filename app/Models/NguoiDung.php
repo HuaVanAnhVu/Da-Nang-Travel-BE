@@ -59,31 +59,4 @@ class NguoiDung extends Authenticatable
         return $this->attributes['ma_nguoi_dung'] ?? null;
     }
 
-    /**
-     * Alias is_xac_thuc <-> is_kich_hoat
-     */
-    public function getIsXacThucAttribute()
-    {
-        return $this->attributes['is_kich_hoat'] ?? 1;
-    }
-
-    public function setIsXacThucAttribute($value)
-    {
-        $this->attributes['is_kich_hoat'] = $value;
-    }
-
-    public function admin()
-    {
-        return $this->hasOne(Admin::class, 'ma_nguoi_dung', 'ma_nguoi_dung');
-    }
-
-    public function hoSoDoiTac()
-    {
-        return $this->hasOne(HoSoDoiTac::class, 'ma_nguoi_dai_dien', 'ma_nguoi_dung');
-    }
-
-    public function nhanVienDoiTac()
-    {
-        return $this->hasOne(NhanVienDoiTac::class, 'ma_nguoi_dung', 'ma_nguoi_dung');
-    }
 }

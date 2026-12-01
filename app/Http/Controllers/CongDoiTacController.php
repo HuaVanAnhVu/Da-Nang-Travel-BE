@@ -20,7 +20,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\PersonalAccessToken;
 
-class DoiTacPortalController extends Controller
+class CongDoiTacController extends Controller
 {
     /**
      * Lấy thông tin hồ sơ đối tác đang đăng nhập
@@ -691,7 +691,7 @@ class DoiTacPortalController extends Controller
     // ─────────────────────────────────────────────────────────────────
     public function getDatTourData(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $doiTac = $this->getActiveDoiTac($request);
         $maDoiTac = $doiTac ? $doiTac->ma_doi_tac : 'DT01';

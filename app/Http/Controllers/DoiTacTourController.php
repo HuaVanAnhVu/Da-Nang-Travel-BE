@@ -21,7 +21,7 @@ class DoiTacTourController extends Controller
 
     public function getTourData(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday();
+        $this->dongBoTrangThaiDatTour();
 
         $doiTac = $this->getActiveDoiTac($request);
         if (!$doiTac) {
@@ -55,7 +55,7 @@ class DoiTacTourController extends Controller
             ->get();
 
         $today = Carbon::today()->toDateString();
-        \App\Services\BookingStatusSyncService::syncByToday(true);
+        $this->dongBoTrangThaiDatTour(true);
 
         // Gắn số lượng lịch khởi hành và điểm dừng cho mỗi tour
         $tours->transform(function ($tour) use ($today) {

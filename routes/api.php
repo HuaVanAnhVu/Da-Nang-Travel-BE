@@ -7,7 +7,7 @@ use App\Http\Controllers\ChucVuController;
 use App\Http\Controllers\ChucNangController;
 use App\Http\Controllers\DoiTacController;
 use App\Http\Controllers\TourController;
-use App\Http\Controllers\TagController;
+use App\Http\Controllers\TheSoThichController;
 use App\Http\Controllers\VoucherController;
 use App\Http\Controllers\DanhGiaController;
 use App\Http\Controllers\BaoCaoLoiController;
@@ -19,8 +19,8 @@ use App\Http\Controllers\PhanQuyenController;
 use App\Http\Controllers\TrangChuController;
 use App\Http\Controllers\DiaDiemBanDoController;
 use App\Http\Controllers\ThoiTietController;
-use App\Http\Controllers\GeoapifyController;
-use App\Http\Controllers\DoiTacPortalController;
+use App\Http\Controllers\TimKiemDiaDiemController;
+use App\Http\Controllers\CongDoiTacController;
 use App\Http\Controllers\DoiTacDanhGiaController;
 use App\Http\Controllers\DoiTacDiaDiemController;
 use App\Http\Controllers\DoiTacHoSoController;
@@ -35,8 +35,7 @@ use App\Http\Controllers\DoiTacDatTourController;
 use App\Http\Controllers\DoiTacHuongDanVienController;
 use App\Http\Controllers\DoiTacPhuongTienController;
 use App\Http\Controllers\ThongBaoController;
-use App\Http\Controllers\ChatAiController;
-use App\Http\Controllers\ChatController;
+use App\Http\Controllers\TroLyAiController;
 use App\Http\Controllers\DiaDiemYeuThichController;
 use App\Http\Controllers\DatTourKhachHangController;
 use App\Http\Controllers\SoThichDuKhachController;
@@ -80,16 +79,16 @@ Route::prefix('thoi-tiet')->group(function () {
     Route::get('/osrm-route', [ThoiTietController::class, 'getOsrmRoute']);
 });
 Route::prefix('geoapify')->group(function () {
-    Route::get('/goi-y', [GeoapifyController::class, 'goiYDiaChi']);
+    Route::get('/goi-y', [TimKiemDiaDiemController::class, 'goiYDiaChi']);
 });
 
 // ─── AI ASSISTANT API (Dành cho Lập Lịch Trình AI Travel Planner & Chatbot) ──────────
 Route::prefix('ai')->group(function () {
-    Route::post('/goi-y-lich-trinh',    [ChatAiController::class, 'goiYLichTrinh'])->middleware('throttle:10,1');
-    Route::post('/chat',                [ChatController::class, 'send'])->middleware('throttle:10,1');
+    Route::post('/goi-y-lich-trinh',    [TroLyAiController::class, 'goiYLichTrinh'])->middleware('throttle:10,1');
+    Route::post('/chat',                [TroLyAiController::class, 'send'])->middleware('throttle:10,1');
 });
 
-Route::post('/chat', [ChatController::class, 'send'])
+Route::post('/chat', [TroLyAiController::class, 'send'])
     ->middleware('throttle:10,1');
 
 // ─── AUTHENTICATION (Không cần middleware - Mục 3.1) ──────────
@@ -103,7 +102,7 @@ Route::get('/kiem-tra-dang-nhap',   [NguoiDungController::class, 'kiemTraDangNha
 Route::post('/dang-xuat',           [NguoiDungController::class, 'dangXuat']);
 
 // ─── THÔNG BÁO HỆ THỐNG & NGƯỜI DÙNG ─────────────────────────
-Route::prefix('thong-bao')->group(function () {
+Route::prefix('thong-bao')->middleware('checkLogin')->group(function () {
     Route::get('/get-data',                 [ThongBaoController::class, 'getData']);
     Route::post('/danh-dau-da-doc',         [ThongBaoController::class, 'danhDauDaDoc']);
     Route::post('/danh-dau-tat-ca-da-doc',  [ThongBaoController::class, 'danhDauTatCaDaDoc']);
@@ -194,10 +193,10 @@ Route::prefix('admin')->group(function () {
 
     // Chức năng 4 & 6: Quản lý Tag Phân Loại Tour & Điểm Đến (quan_ly_tour & quan_ly_dia_diem)
     Route::prefix('tag')->group(function () {
-        Route::get('/get-data',         [TagController::class, 'getData'])->middleware('checkLogin:4,6');
-        Route::post('/store',           [TagController::class, 'store'])->middleware('checkLogin:4,6');
-        Route::post('/delete',          [TagController::class, 'destroy'])->middleware('checkLogin:4,6');
-        Route::post('/update',          [TagController::class, 'update'])->middleware('checkLogin:4,6');
+        Route::get('/get-data',         [TheSoThichController::class, 'getData'])->middleware('checkLogin:4,6');
+        Route::post('/store',           [TheSoThichController::class, 'store'])->middleware('checkLogin:4,6');
+        Route::post('/delete',          [TheSoThichController::class, 'destroy'])->middleware('checkLogin:4,6');
+        Route::post('/update',          [TheSoThichController::class, 'update'])->middleware('checkLogin:4,6');
     });
 
     // Chức năng 6: Quản Lý Điểm Đến (quan_ly_dia_diem) & 7: Duyệt Điểm Đến (duyet_dia_diem)
@@ -278,6 +277,7 @@ Route::prefix('admin')->group(function () {
     // Chức năng 12: Thống Kê Doanh Thu (thong_ke_doanh_thu)
     Route::prefix('thong-ke')->group(function () {
         Route::get('/get-data',         [ThongKeController::class, 'getData'])->middleware('checkLogin:12');
+        Route::get('/chan-trang',       [ThongKeController::class, 'chanTrangAdmin'])->middleware('checkLogin');
     });
 
     // Cấu hình tham số AI & Hệ thống
@@ -300,6 +300,7 @@ Route::prefix('doi-tac')->middleware('checkLogin')->group(function () {
     // 1. Thống Kê Kinh Doanh
     Route::prefix('thong-ke')->group(function () {
         Route::get('/get-data',             [DoiTacThongKeController::class, 'getThongKe']);
+        Route::get('/chan-trang',           [DoiTacThongKeController::class, 'chanTrangDoiTac']);
     });
 
     // 2. Quản Lý Tour Du Lịch
@@ -457,6 +458,8 @@ Route::prefix('khach-hang')->middleware('checkLogin')->group(function () {
     // 2. Đặt Tour & Thanh Toán Mô Phỏng
     Route::prefix('dat-tour')->group(function () {
         Route::get('/khoi-tao',             [DatTourKhachHangController::class, 'khoiTao']);
+        Route::post('/giu-cho',             [DatTourKhachHangController::class, 'giuChoTam']);
+        Route::post('/huy-giu-cho',         [DatTourKhachHangController::class, 'huyGiuCho']);
         Route::post('/kiem-tra-voucher',    [DatTourKhachHangController::class, 'kiemTraVoucher']);
         Route::post('/dat-cho',                 [DatTourKhachHangController::class, 'datCho']);
         Route::get('/thong-tin-qr',             [DatTourKhachHangController::class, 'thongTinQr']);

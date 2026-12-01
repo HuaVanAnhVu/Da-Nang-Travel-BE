@@ -41,8 +41,4 @@ class DanhGia extends Model
         return $this->attributes['ma_danh_gia'] ?? null;
     }
 
-    public function tour()
-    {
-        return $this->belongsTo(TourDuLich::class, 'ma_tour', 'ma_tour');
-    }
 }

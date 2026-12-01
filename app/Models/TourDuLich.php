@@ -53,30 +53,4 @@ class TourDuLich extends Model
         return $this->attributes['ma_tour'] ?? null;
     }
 
-    public function hoSoDoiTac()
-    {
-        return $this->belongsTo(HoSoDoiTac::class, 'ma_doi_tac', 'ma_doi_tac');
-    }
-
-    public function lichKhoiHanhs()
-    {
-        return $this->hasMany(LichKhoiHanh::class, 'ma_tour', 'ma_tour')->orderBy('ngay_khoi_hanh', 'asc');
-    }
-
-    public function tuyenDiemTours()
-    {
-        return $this->hasMany(TuyenDiemTour::class, 'ma_tour', 'ma_tour')->orderBy('thu_tu', 'asc');
-    }
-
-    public function diaDiems()
-    {
-        return $this->belongsToMany(DiaDiem::class, 'tuyen_diem_tours', 'ma_tour', 'ma_dia_diem')
-            ->withPivot('thu_tu')
-            ->orderBy('tuyen_diem_tours.thu_tu', 'asc');
-    }
-
-    public function chinhSachHuyTours()
-    {
-        return $this->hasMany(ChinhSachHuyTour::class, 'ma_tour', 'ma_tour')->orderBy('so_gio_truoc_khoi_hanh', 'desc');
-    }
 }

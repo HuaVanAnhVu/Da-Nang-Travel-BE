@@ -8,7 +8,7 @@ use App\Models\TheSoThich;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
-class TagController extends Controller
+class TheSoThichController extends Controller
 {
     public function getData()
     {

@@ -17,7 +17,7 @@ class DoiTacLichKhoiHanhController extends Controller
 
     public function getLichKhoiHanhData(Request $request): JsonResponse
     {
-        \App\Services\BookingStatusSyncService::syncByToday(true);
+        $this->dongBoTrangThaiDatTour(true);
         $today = \Carbon\Carbon::today()->toDateString();
 
         $doiTac = $this->getActiveDoiTac($request);
@@ -263,6 +263,19 @@ class DoiTacLichKhoiHanhController extends Controller
         }
 
         $hdvId = $request->ma_huong_dan_vien ?: null;
+        $ngayKhoiHanh = (string) $request->ngay_khoi_hanh;
+        $ngayKetThuc = (string) ($request->ngay_ket_thuc_du_kien ?? $ngayKhoiHanh);
+
+        if ($hdvId) {
+            $lichTrung = $this->kiemTraTrungLichHuongDanVien($hdvId, $ngayKhoiHanh, $ngayKetThuc);
+            if ($lichTrung) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => "Hướng dẫn viên này đã được phân công cho lịch khởi hành #{$lichTrung->ma_lich_khoi_hanh} (ngày {$lichTrung->ngay_khoi_hanh}). Vui lòng chọn hướng dẫn viên khác!",
+                ], 200);
+            }
+        }
+
         $tenHdv = $request->ten_huong_dan_vien ?: null;
         $sdtHdv = $request->sdt_huong_dan_vien ?: null;
         $expHdv = $request->kinh_nghiem_hdv ?: null;
@@ -358,6 +371,22 @@ class DoiTacLichKhoiHanhController extends Controller
                     $updateData['sdt_huong_dan_vien'] = $nv->so_dien_thoai;
                     $updateData['kinh_nghiem_hdv'] = $nv->kinh_nghiem_nam . ' năm kinh nghiệm - Thẻ: ' . $nv->so_the_huong_dan_vien . ' (' . $nv->loai_the . ')';
                 }
+            }
+        }
+
+        $hdvKiemTra = array_key_exists('ma_huong_dan_vien', $updateData)
+            ? $updateData['ma_huong_dan_vien']
+            : $lich->ma_huong_dan_vien;
+        $trangThaiKiemTra = $updateData['trang_thai'] ?? $lich->trang_thai;
+        if ($hdvKiemTra && $trangThaiKiemTra !== 'da_huy') {
+            $ngayBatDauCheck = (string) ($updateData['ngay_khoi_hanh'] ?? $lich->ngay_khoi_hanh);
+            $ngayKetThucCheck = (string) ($updateData['ngay_ket_thuc_du_kien'] ?? $lich->ngay_ket_thuc_du_kien ?? $ngayBatDauCheck);
+            $lichTrung = $this->kiemTraTrungLichHuongDanVien($hdvKiemTra, $ngayBatDauCheck, $ngayKetThucCheck, $lich->ma_lich_khoi_hanh);
+            if ($lichTrung) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => "Hướng dẫn viên này đã được phân công cho lịch khởi hành #{$lichTrung->ma_lich_khoi_hanh} (ngày {$lichTrung->ngay_khoi_hanh}). Vui lòng chọn hướng dẫn viên khác!",
+                ], 200);
             }
         }
 
@@ -524,5 +553,31 @@ class DoiTacLichKhoiHanhController extends Controller
             'status' => 1,
             'data'   => $data,
         ]);
+    }
+
+    /**
+     * Kiểm tra xem hướng dẫn viên đã có lịch khởi hành nào khác trùng khoảng ngày hay chưa.
+     */
+    private function kiemTraTrungLichHuongDanVien(?string $maHdv, string $ngayBatDau, string $ngayKetThuc, ?string $boQuaMaLich = null): ?object
+    {
+        if (!$maHdv) {
+            return null;
+        }
+
+        $ngayBatDauDate = substr($ngayBatDau, 0, 10);
+        $ngayKetThucDate = substr($ngayKetThuc ?: $ngayBatDau, 0, 10);
+
+        $query = DB::table('lich_khoi_hanhs')
+            ->whereNull('deleted_at')
+            ->where('ma_huong_dan_vien', $maHdv)
+            ->where('trang_thai', '!=', 'da_huy')
+            ->whereDate('ngay_khoi_hanh', '<=', $ngayKetThucDate)
+            ->whereRaw('DATE(COALESCE(ngay_ket_thuc_du_kien, ngay_khoi_hanh)) >= ?', [$ngayBatDauDate]);
+
+        if ($boQuaMaLich) {
+            $query->where('ma_lich_khoi_hanh', '!=', $boQuaMaLich);
+        }
+
+        return $query->select('ma_lich_khoi_hanh', 'ngay_khoi_hanh', 'ngay_ket_thuc_du_kien')->first();
     }
 }

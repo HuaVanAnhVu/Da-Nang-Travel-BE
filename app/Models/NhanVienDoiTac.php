@@ -42,27 +42,4 @@ class NhanVienDoiTac extends Model
         'ghi_chu',
     ];
 
-    /**
-     * Thuộc về một Đối tác
-     */
-    public function doiTac()
-    {
-        return $this->belongsTo(HoSoDoiTac::class, 'ma_doi_tac', 'ma_doi_tac');
-    }
-
-    /**
-     * Liên kết với tài khoản người dùng hệ thống (nếu có)
-     */
-    public function nguoiDung()
-    {
-        return $this->belongsTo(NguoiDung::class, 'ma_nguoi_dung', 'ma_nguoi_dung');
-    }
-
-    /**
-     * Danh sách các lịch khởi hành được phân công dẫn tour
-     */
-    public function lichKhoiHanhs()
-    {
-        return $this->hasMany(LichKhoiHanh::class, 'ma_huong_dan_vien', 'ma_nhan_vien');
-    }
 }
