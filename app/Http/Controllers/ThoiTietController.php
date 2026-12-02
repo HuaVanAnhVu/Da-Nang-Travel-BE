@@ -99,12 +99,17 @@ class ThoiTietController extends Controller
     }
 
     /**
-     * Proxy OSRM route để tránh CORS và rate-limit từ FE trực tiếp.
-     * GET /api/thoi-tiet/osrm-route?coords=lng1,lat1;lng2,lat2;...
+     * Proxy Valhalla route để tránh CORS và rate-limit từ FE trực tiếp.
+     * GET /api/thoi-tiet/valhalla-route?coords=lng1,lat1;lng2,lat2;...&costing=auto
      */
-    public function getOsrmRoute(Request $request): JsonResponse
+    public function getValhallaRoute(Request $request): JsonResponse
     {
         $coords = $request->query('coords', '');
+        $costing = $request->query('costing', 'auto');
+        $allowedCostings = ['auto', 'motorcycle', 'bicycle', 'pedestrian', 'bus'];
+        if (!in_array($costing, $allowedCostings, true)) {
+            $costing = 'auto';
+        }
 
         if (empty($coords)) {
             return response()->json(['status' => 0, 'success' => false, 'message' => 'Thiếu tham số coords.']);
@@ -115,43 +120,92 @@ class ThoiTietController extends Controller
             return response()->json(['status' => 0, 'success' => false, 'message' => 'Tham số coords không hợp lệ.']);
         }
 
-        $cacheKey = 'osrm_route_v2_' . md5($coords);
+        $locations = [];
+        foreach (explode(';', $coords) as $pair) {
+            $parts = explode(',', trim($pair));
+            if (count($parts) === 2 && is_numeric($parts[0]) && is_numeric($parts[1])) {
+                $locations[] = [
+                    'lon' => (float)$parts[0],
+                    'lat' => (float)$parts[1],
+                ];
+            }
+        }
+
+        if (count($locations) < 2) {
+            return response()->json(['status' => 0, 'success' => false, 'message' => 'Cần tối thiểu 2 tọa độ hợp lệ.']);
+        }
+
+        $cacheKey = 'valhalla_route_v1_' . md5($costing . '|' . $coords);
+        $data = null;
 
         try {
-            $data = Cache::remember($cacheKey, now()->addHours(12), function () use ($coords) {
-                $url = "https://router.project-osrm.org/route/v1/driving/{$coords}?overview=full&geometries=geojson";
+            $data = Cache::get($cacheKey);
+        } catch (Throwable $e) {
+            // Bỏ qua lỗi cache nếu store chưa sẵn sàng để vẫn gọi được Valhalla trực tiếp
+        }
 
+        if (!$data || empty($data['coordinates'])) {
+            try {
                 $response = Http::withoutVerifying()
-                    ->timeout(12)
+                    ->timeout(15)
                     ->retry(2, 250)
                     ->withHeaders([
-                        'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                        'User-Agent' => 'DaNangSmartTripPlanner/1.0',
                         'Accept'     => 'application/json',
                     ])
-                    ->get($url);
+                    ->post('https://valhalla1.openstreetmap.de/route', [
+                        'locations' => $locations,
+                        'costing'   => $costing,
+                        'units'     => 'kilometers',
+                    ]);
 
                 if ($response->successful()) {
                     $json = $response->json();
-                    if (($json['code'] ?? '') === 'Ok' && !empty($json['routes'][0]['geometry']['coordinates'])) {
-                        return [
-                            'coordinates' => $json['routes'][0]['geometry']['coordinates'],
-                            'distance'    => $json['routes'][0]['distance'] ?? 0,
-                            'duration'    => $json['routes'][0]['duration'] ?? 0,
+                    $legs = $json['trip']['legs'] ?? [];
+                    $allCoords = [];
+
+                    foreach ($legs as $leg) {
+                        if (!empty($leg['shape'])) {
+                            $decoded = $this->giaiMaPolyline6($leg['shape']);
+                            foreach ($decoded as $idx => $pt) {
+                                // Bỏ điểm đầu trùng với điểm cuối của chặng trước
+                                if ($idx === 0 && !empty($allCoords)) {
+                                    $last = $allCoords[count($allCoords) - 1];
+                                    if (abs($last[0] - $pt[0]) < 1e-6 && abs($last[1] - $pt[1]) < 1e-6) {
+                                        continue;
+                                    }
+                                }
+                                $allCoords[] = $pt;
+                            }
+                        }
+                    }
+
+                    if (!empty($allCoords)) {
+                        $summary = $json['trip']['summary'] ?? [];
+                        $data = [
+                            'coordinates' => $allCoords,
+                            'distance'    => round((float)($summary['length'] ?? 0) * 1000, 1),
+                            'duration'    => round((float)($summary['time'] ?? 0), 1),
                         ];
+
+                        try {
+                            Cache::put($cacheKey, $data, now()->addHours(12));
+                        } catch (Throwable $e) {
+                            // Không làm gián đoạn kết quả định tuyến nếu ghi cache lỗi
+                        }
                     }
                 }
-
-                return null;
-            });
-
-            if ($data && !empty($data['coordinates'])) {
-                return response()->json([
-                    'success' => true,
-                    'data'    => $data,
-                ]);
+            } catch (Throwable $e) {
+                report($e);
             }
-        } catch (Throwable $e) {
-            report($e);
+        }
+
+        if ($data && !empty($data['coordinates'])) {
+            return response()->json([
+                'success' => true,
+                'source'  => 'valhalla',
+                'data'    => $data,
+            ]);
         }
 
         // Fallback nội bộ Đà Nẵng: tính toán lộ trình qua các cây cầu trọng yếu (Cầu Rồng, Cầu Trần Thị Lý, Cầu Sông Hàn)
@@ -159,7 +213,7 @@ class ThoiTietController extends Controller
 
         return response()->json([
             'success' => true,
-            'message' => 'Lấy lộ trình định tuyến qua cầu sông Hàn dự phòng.',
+            'message' => 'Lấy lộ trình định tuyến Valhalla dự phòng qua cầu sông Hàn.',
             'data'    => [
                 'coordinates' => $fallbackCoords,
                 'distance'    => 12500,
@@ -169,7 +223,45 @@ class ThoiTietController extends Controller
     }
 
     /**
-     * Tạo tọa độ định tuyến an toàn qua hệ thống cầu sông Hàn Đà Nẵng khi OSRM bận
+     * Giải mã chuỗi Polyline6 (precision 1e6) của Valhalla thành mảng [lng, lat] cho GeoJSON/MapLibre
+     */
+    private function giaiMaPolyline6(string $encoded): array
+    {
+        $len = strlen($encoded);
+        $index = 0;
+        $lat = 0;
+        $lng = 0;
+        $points = [];
+
+        while ($index < $len) {
+            $result = 0;
+            $shift = 0;
+            do {
+                $b = ord($encoded[$index++]) - 63;
+                $result |= ($b & 0x1f) << $shift;
+                $shift += 5;
+            } while ($b >= 0x20 && $index < $len);
+            $dlat = ($result & 1) ? ~($result >> 1) : ($result >> 1);
+            $lat += $dlat;
+
+            $result = 0;
+            $shift = 0;
+            do {
+                $b = ord($encoded[$index++]) - 63;
+                $result |= ($b & 0x1f) << $shift;
+                $shift += 5;
+            } while ($b >= 0x20 && $index < $len);
+            $dlng = ($result & 1) ? ~($result >> 1) : ($result >> 1);
+            $lng += $dlng;
+
+            $points[] = [round($lng / 1000000.0, 6), round($lat / 1000000.0, 6)];
+        }
+
+        return $points;
+    }
+
+    /**
+     * Tạo tọa độ định tuyến an toàn qua hệ thống cầu sông Hàn Đà Nẵng khi Valhalla bận
      */
     private function taoLoTrinhQuaCauDaNang(string $coordStr): array
     {

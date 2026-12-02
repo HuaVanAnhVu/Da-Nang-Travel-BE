@@ -166,7 +166,7 @@ class LichTrinhController extends Controller
                     'chi_phi_uoc_tinh'    => $ticketCost,
                     'gia_tham_khao'       => (float)($poi->gia_tham_khao ?? 0),
                     'khoa_diem'           => in_array($poi->ma_dia_diem, $selectedPoiIds),
-                    'ghi_chu'             => 'Tuyến tối ưu OSRM dọc khu vực ' . ($poi->ten_huyen ?: 'Đà Nẵng'),
+                    'ghi_chu'             => 'Tuyến tối ưu Valhalla dọc khu vực ' . ($poi->ten_huyen ?: 'Đà Nẵng'),
                     'kinh_do'             => $lng,
                     'vi_do'               => $lat,
                     'ten_danh_muc'        => $poi->ten_danh_muc ?? 'Danh thắng',

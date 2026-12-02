@@ -363,7 +363,7 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
         }
 
         // MẸO 2: Cache câu hỏi mở đầu phổ biến (6 tiếng) -> Tốn 0 token cho lượt sau
-        $cacheKey = 'ai_chat_reply_v3_' . md5($normalized);
+        $cacheKey = 'ai_chat_reply_v4_' . md5($normalized);
         if (empty($history) && Cache::has($cacheKey)) {
             return Cache::get($cacheKey);
         }
@@ -381,9 +381,9 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             ? $knowledgeRows->map(fn($i) => "- {$i->title}: {$i->content}")->implode("\n")
             : '';
 
-        // 2. Truy xuất & chấm điểm Địa điểm (có tags, giờ mở cửa, mô tả 200 ký tự) + Tour du lịch
-        [$places, $matchedPlacesCount] = $this->findRelevantPlaces($searchText);
-        [$tours, $matchedToursCount]   = $this->findRelevantTours($searchText);
+        // 2. Truy xuất & chấm điểm Địa điểm (có tags, giờ mở cửa, giá, khu vực) + Tour du lịch
+        [$places, $matchedPlacesCount, $allApprovedPlaces] = $this->findRelevantPlaces($searchText);
+        [$tours, $matchedToursCount]                       = $this->findRelevantTours($searchText);
 
         // 3. Xây dựng Few-Shot System Prompt
         $systemPrompt = $this->buildSystemPrompt($places, $tours, $knowledgeText);
@@ -397,10 +397,19 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
         // 4. Thực thi chuỗi Fallback 3 tầng (Gemini -> Groq Primary -> Groq Fallback)
         $aiRes = $this->executeFallbackChain($message, $trimmedHistory, $systemPrompt, 600, 14);
 
-        // 5. Quyết định thẻ gợi ý phù hợp theo ngữ cảnh hỏi (tránh lặp cố định cùng 3 tour mọi câu!)
+        // 5. Đồng bộ chính xác các địa điểm AI vừa nhắc trong câu trả lời lên đầu thẻ gợi ý
         $intents = $this->detectIntents($normalized);
+        $mentionedPlaces = $this->extractMentionedPlacesFromReply($aiRes['text'], $allApprovedPlaces);
 
-        $placesOut = $places->take(4)->map(fn($p) => [
+        if ($mentionedPlaces->isNotEmpty()) {
+            $selectedPlaces = $mentionedPlaces->take(5);
+        } elseif ($intents['asks_place'] || $matchedPlacesCount > 0) {
+            $selectedPlaces = $places->take(4);
+        } else {
+            $selectedPlaces = collect();
+        }
+
+        $placesOut = $selectedPlaces->map(fn($p) => [
             'ma_dia_diem'   => $p->ma_dia_diem,
             'ten_dia_diem'  => $p->ten_dia_diem,
             'ten_danh_muc'  => $p->ten_danh_muc,
@@ -624,14 +633,34 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
     }
 
     /**
-     * Tìm kiếm & chấm điểm độ khớp của các địa điểm từ CSDL (dùng cột tags + bảng the_so_thichs + thông tin chi tiết)
+     * Tìm kiếm & chấm điểm độ khớp của các địa điểm từ CSDL
+     * (hỗ trợ có dấu & không dấu, lọc giá/miễn phí, khung giờ sáng/tối, khu vực/tags)
      *
-     * @return array{0: Collection, 1: int}
+     * @return array{0: Collection, 1: int, 2: Collection}
      */
     private function findRelevantPlaces(string $message): array
     {
-        $keywords = $this->extractSearchKeywords($message);
+        $keywords   = $this->extractSearchKeywords($message);
         $normalized = mb_strtolower(trim($message));
+        $asciiMsg   = Str::ascii($normalized);
+
+        $wantFree = str_contains($normalized, 'miễn phí')
+            || str_contains($asciiMsg, 'mien phi')
+            || str_contains($normalized, 'không mất vé')
+            || str_contains($normalized, '0đ')
+            || str_contains($asciiMsg, 'free');
+
+        $wantMaxPrice = null;
+        if (preg_match('/(?:dưới|tầm|khoảng|<)\s*(\d+)\s*(?:triệu|tr)/u', $normalized, $m)) {
+            $wantMaxPrice = ((int) $m[1]) * 1000000;
+        } elseif (preg_match('/(?:dưới|tầm|khoảng|<)\s*(\d+)\s*k/u', $normalized, $m)) {
+            $wantMaxPrice = ((int) $m[1]) * 1000;
+        }
+
+        $wantNight = str_contains($normalized, 'tối') || str_contains($normalized, 'đêm') || str_contains($normalized, 'khuya')
+            || str_contains($asciiMsg, 'buoi toi') || str_contains($asciiMsg, 'ban dem');
+        $wantMorning = str_contains($normalized, 'sáng') || str_contains($normalized, 'bình minh')
+            || str_contains($asciiMsg, 'buoi sang') || str_contains($asciiMsg, 'binh minh');
 
         $allPlaces = DiaDiem::query()
             ->leftJoin('danh_muc_dia_diems', 'dia_diems.ma_danh_muc', '=', 'danh_muc_dia_diems.ma_danh_muc')
@@ -670,31 +699,51 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             )
             ->get();
 
-        $scored = $allPlaces->map(function ($p) use ($keywords, $normalized) {
+        $scored = $allPlaces->map(function ($p) use ($keywords, $normalized, $asciiMsg, $wantFree, $wantMaxPrice, $wantNight, $wantMorning) {
             $score = 0;
-            $ten   = mb_strtolower((string) $p->ten_dia_diem);
-            $tags  = mb_strtolower(trim(($p->tags ?? '') . ' ' . ($p->tag_names ?? '')));
-            $cat   = mb_strtolower((string) ($p->ten_danh_muc ?? ''));
-            $addr  = mb_strtolower((string) ($p->dia_chi ?? ''));
-            $desc  = mb_strtolower((string) ($p->mo_ta ?? ''));
+            $ten      = mb_strtolower((string) $p->ten_dia_diem);
+            $tenAscii = Str::ascii($ten);
+            $tags     = mb_strtolower(trim(($p->tags ?? '') . ' ' . ($p->tag_names ?? '')));
+            $tagAscii = Str::ascii($tags);
+            $cat      = mb_strtolower((string) ($p->ten_danh_muc ?? ''));
+            $catAscii = Str::ascii($cat);
+            $addr     = mb_strtolower((string) ($p->dia_chi ?? ''));
+            $addrAsc  = Str::ascii($addr);
+            $desc     = mb_strtolower((string) ($p->mo_ta ?? ''));
+            $descAsc  = Str::ascii($desc);
 
-            if ($normalized !== '' && (str_contains($ten, $normalized) || str_contains($normalized, $ten))) {
-                $score += 12;
+            if ($normalized !== '' && (str_contains($ten, $normalized) || str_contains($normalized, $ten) || str_contains($asciiMsg, $tenAscii))) {
+                $score += 15;
             }
 
             foreach ($keywords as $kw) {
-                if (str_contains($ten, $kw)) {
-                    $score += 5;
+                $kwAscii = Str::ascii($kw);
+                if (str_contains($ten, $kw) || ($kwAscii !== '' && str_contains($tenAscii, $kwAscii))) {
+                    $score += 6;
                 }
-                if (str_contains($tags, $kw)) {
+                if (str_contains($tags, $kw) || ($kwAscii !== '' && str_contains($tagAscii, $kwAscii))) {
                     $score += 4;
                 }
-                if (str_contains($cat, $kw) || str_contains($addr, $kw)) {
+                if (str_contains($cat, $kw) || str_contains($addr, $kw) || ($kwAscii !== '' && (str_contains($catAscii, $kwAscii) || str_contains($addrAsc, $kwAscii)))) {
                     $score += 3;
                 }
-                if (str_contains($desc, $kw)) {
+                if (str_contains($desc, $kw) || ($kwAscii !== '' && str_contains($descAsc, $kwAscii))) {
                     $score += 1;
                 }
+            }
+
+            $price = (float) ($p->gia_tham_khao ?? 0);
+            if ($wantFree) {
+                $score += ($price <= 0) ? 8 : -2;
+            } elseif ($wantMaxPrice !== null) {
+                $score += ($price <= $wantMaxPrice) ? 6 : -2;
+            }
+
+            if ($wantNight && $p->gio_dong_cua && substr((string) $p->gio_dong_cua, 0, 5) >= '20:00') {
+                $score += 4;
+            }
+            if ($wantMorning && $p->gio_mo_cua && substr((string) $p->gio_mo_cua, 0, 5) <= '07:30') {
+                $score += 4;
             }
 
             $p->relevance_score = $score;
@@ -708,12 +757,59 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
         $matchedCount = $matched->count();
 
         if ($matched->isEmpty()) {
-            // Chỉ khi câu hỏi quá chung chung mới lấy tối đa 6 điểm tiêu biểu (đa dạng danh mục)
-            $fallback = $scored->sortByDesc('rating')->take(8)->values();
-            return [$fallback, 0];
+            $fallback = $scored->sortByDesc('rating')->take(10)->values();
+            return [$fallback, 0, $allPlaces];
         }
 
-        return [$matched->take(8)->values(), $matchedCount];
+        return [$matched->take(10)->values(), $matchedCount, $allPlaces];
+    }
+
+    /**
+     * Đối chiếu chính xác các địa điểm trong CSDL xuất hiện trong câu trả lời của AI
+     * để danh sách thẻ bấm xem chi tiết bên dưới khớp đúng 100% với nội dung AI tư vấn.
+     */
+    private function extractMentionedPlacesFromReply(string $replyText, Collection $allPlaces): Collection
+    {
+        $replyLower = mb_strtolower($replyText);
+        $replyAscii = Str::ascii($replyLower);
+
+        $matches = [];
+        foreach ($allPlaces as $place) {
+            $fullName = trim((string) $place->ten_dia_diem);
+            if ($fullName === '') {
+                continue;
+            }
+
+            $variants = [$fullName];
+            if (preg_match('/^([^-–(]+)/u', $fullName, $m)) {
+                $short = trim($m[1]);
+                if (mb_strlen($short) >= 4) {
+                    $variants[] = $short;
+                }
+            }
+
+            foreach (array_unique($variants) as $variant) {
+                $vLower = mb_strtolower($variant);
+                $vAscii = Str::ascii($vLower);
+                $pos = mb_stripos($replyLower, $vLower);
+                if ($pos === false && mb_strlen($vAscii) >= 5) {
+                    $pos = stripos($replyAscii, $vAscii);
+                }
+
+                if ($pos !== false) {
+                    $matches[] = [
+                        'pos'   => $pos,
+                        'len'   => mb_strlen($variant),
+                        'place' => $place,
+                    ];
+                    break;
+                }
+            }
+        }
+
+        usort($matches, fn($a, $b) => ($a['pos'] <=> $b['pos']) ?: ($b['len'] <=> $a['len']));
+
+        return collect($matches)->pluck('place')->unique('ma_dia_diem')->values();
     }
 
     /**
@@ -757,15 +853,19 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
 
         $scored = $allTours->map(function ($t) use ($keywords, $wantDays, $wantBudgetMax, $wantCheap, $wantVip) {
             $score = 0;
-            $ten  = mb_strtolower((string) $t->ten_tour);
-            $desc = mb_strtolower((string) ($t->mo_ta ?? '') . ' ' . ($t->noi_dung_bao_gom ?? ''));
-            $pick = mb_strtolower((string) ($t->diem_tap_trung ?? ''));
+            $ten      = mb_strtolower((string) $t->ten_tour);
+            $tenAsc   = Str::ascii($ten);
+            $desc     = mb_strtolower((string) ($t->mo_ta ?? '') . ' ' . ($t->noi_dung_bao_gom ?? ''));
+            $descAsc  = Str::ascii($desc);
+            $pick     = mb_strtolower((string) ($t->diem_tap_trung ?? ''));
+            $pickAsc  = Str::ascii($pick);
 
             foreach ($keywords as $kw) {
-                if (str_contains($ten, $kw)) {
+                $kwAsc = Str::ascii($kw);
+                if (str_contains($ten, $kw) || ($kwAsc !== '' && str_contains($tenAsc, $kwAsc))) {
                     $score += 6;
                 }
-                if (str_contains($desc, $kw) || str_contains($pick, $kw)) {
+                if (str_contains($desc, $kw) || str_contains($pick, $kw) || ($kwAsc !== '' && (str_contains($descAsc, $kwAsc) || str_contains($pickAsc, $kwAsc)))) {
                     $score += 2;
                 }
             }
@@ -877,9 +977,9 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
 Bạn là trợ lý du lịch SmartTrip Đà Nẵng. Trả lời tự nhiên, súc tích bằng tiếng Việt (tối đa 160 từ).
 
 QUY TẮC CỨNG:
-1. Ưu tiên tuyệt đối thông tin từ KIẾN THỨC CHUẨN, DỮ LIỆU ĐỊA ĐIỂM và TOUR DU LỊCH bên dưới.
-2. Tuyệt đối KHÔNG tự bịa giá vé, giờ mở cửa, lịch trình sự kiện hoặc số điện thoại nếu dữ liệu không ghi. Nếu thiếu thông tin nào, nói thẳng "hệ thống chưa cập nhật mục này".
-3. Khi gợi ý địa điểm, luôn nêu đủ: Tên địa điểm, Địa chỉ cụ thể, Mức giá và 1 lý do hoặc lưu ý giờ đi phù hợp (ví dụ Cầu Rồng chỉ phun lửa 21:00 Thứ 6, Thứ 7, Chủ Nhật).
+1. Ưu tiên tuyệt đối thông tin từ KIẾN THỨC CHUẨN, DỮ LIỆU ĐỊA ĐIỂM và TOUR DU LỊCH bên dưới; bám sát đúng tiêu chí người hỏi (khu vực, miễn phí hoặc mức giá, khung giờ mở cửa sáng/tối, món ăn hoặc trải nghiệm).
+2. Tuyệt đối KHÔNG tự bịa địa điểm, giá vé, giờ mở cửa, lịch trình sự kiện hoặc số điện thoại ngoài dữ liệu được cấp. Nếu không có địa điểm hoặc thông tin phù hợp trong dữ liệu, nói thẳng "hệ thống chưa cập nhật mục này".
+3. Khi gợi ý địa điểm, phải ghi ĐÚNG NGUYÊN TÊN địa điểm như trong cột tên của `DỮ LIỆU ĐỊA ĐIỂM HIỆN CÓ` (để hệ thống gắn nút xem chi tiết tự động), kèm Địa chỉ cụ thể, Mức giá và Giờ mở cửa/lưu ý phù hợp.
 4. Khi câu hỏi liên quan đến lịch trình hoặc đặt tour, nhắc nhẹ người dùng bấm vào thẻ gợi ý hoặc nút điều hướng ngay bên dưới tin nhắn để xem chi tiết / đặt ngay.
 
 VÍ DỤ CÁCH TRẢ LỜI CHUẨN:
@@ -947,7 +1047,7 @@ PROMPT;
         $payload = [
             'contents'         => $contents,
             'generationConfig' => [
-                'temperature'     => 0.35,
+                'temperature'     => 0.15,
                 'maxOutputTokens' => $maxOutputTokens, // MẸO 6: Khóa trần độ dài câu trả lời
             ],
         ];
@@ -1007,7 +1107,7 @@ PROMPT;
             ->post('https://api.groq.com/openai/v1/chat/completions', [
                 'model'       => $model,
                 'messages'    => $messages,
-                'temperature' => 0.35,
+                'temperature' => 0.15,
                 'max_tokens'  => $effectiveMaxTokens, // MẸO 6: Khóa trần Output Token bảo vệ quota
             ]);
 

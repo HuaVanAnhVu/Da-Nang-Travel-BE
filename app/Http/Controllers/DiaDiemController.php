@@ -557,7 +557,7 @@ class DiaDiemController extends Controller
                 'priceBadgeText'  => $isFree ? 'MIỄN PHÍ' : number_format($gia, 0, ',', '.') . 'đ',
                 'priceBadgeClass' => $isFree ? 'badge-pink' : 'badge-purple',
                 'ticketPrice'     => $isFree ? 'Vé: Miễn phí (0đ)' : 'Vé: ' . number_format($gia, 0, ',', '.') . 'đ',
-                'osrmDriveTime'   => "{$driveMins} phút lái xe",
+                'valhallaDriveTime' => "{$driveMins} phút lái xe",
                 'distance'        => number_format($distKm, 1, '.', ''),
                 'hours'           => $hours,
                 'gio_mo_cua'      => $openStr,

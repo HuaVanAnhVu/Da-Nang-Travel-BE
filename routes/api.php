@@ -76,7 +76,7 @@ Route::prefix('thoi-tiet')->group(function () {
         ThoiTietController::class,
         'getData'
     ]);
-    Route::get('/osrm-route', [ThoiTietController::class, 'getOsrmRoute']);
+    Route::get('/valhalla-route', [ThoiTietController::class, 'getValhallaRoute']);
 });
 Route::prefix('geoapify')->group(function () {
     Route::get('/goi-y', [TimKiemDiaDiemController::class, 'goiYDiaChi']);
@@ -312,7 +312,7 @@ Route::prefix('doi-tac')->middleware('checkLogin')->group(function () {
         Route::post('/change-status',       [DoiTacTourController::class, 'changeStatusTour']);
     });
 
-    // 3. Tuyến Điểm Tập Trung & Bản Đồ OSRM
+    // 3. Tuyến Điểm Tập Trung & Bản Đồ Valhalla
     Route::prefix('tuyen-diem')->group(function () {
         Route::get('/get-data',             [DoiTacTuyenDiemController::class, 'getTuyenDiemData']);
         Route::post('/store',               [DoiTacTuyenDiemController::class, 'storeTuyenDiem']);

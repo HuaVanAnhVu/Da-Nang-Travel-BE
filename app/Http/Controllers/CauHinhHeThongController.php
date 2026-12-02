@@ -216,7 +216,7 @@ class CauHinhHeThongController extends Controller
     }
 
     /**
-     * Public API cho Khách hàng chạy thật thuật toán tối ưu (OSRM + GA):
+     * Public API cho Khách hàng chạy thật thuật toán tối ưu (Valhalla + GA):
      * Dùng chính trọng số đang lưu trong DB và cùng engine simulate với Admin.
      */
     public function chayThuatToanKhachHang(Request $request)
