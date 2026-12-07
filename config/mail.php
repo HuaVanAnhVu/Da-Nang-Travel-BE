@@ -37,6 +37,11 @@ return [
 
     'mailers' => [
 
+        'gas' => [
+            'transport' => 'gas',
+            'url' => env('GAS_MAIL_URL'),
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),
@@ -60,10 +65,6 @@ return [
             // 'client' => [
             //     'timeout' => 5,
             // ],
-        ],
-
-        'resend' => [
-            'transport' => 'resend',
         ],
 
         'sendmail' => [
