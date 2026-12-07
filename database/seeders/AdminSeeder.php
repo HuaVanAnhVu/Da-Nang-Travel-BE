@@ -12,7 +12,7 @@ class AdminSeeder extends Seeder
     {
         $defaultPassword = Hash::make('123456');
 
-        DB::table('admins')->insert([
+        $admins = [
             [
                 'ma_admin'      => 'AD01',
                 'ma_nguoi_dung' => 'ND01',
@@ -133,6 +133,56 @@ class AdminSeeder extends Seeder
                 'created_at'    => now()->subMonth(),
                 'updated_at'    => now(),
             ],
-        ]);
+            [
+                'ma_admin'      => 'AD11',
+                'ma_nguoi_dung' => 'ND85',
+                'ho_ten'        => 'Trương Ngọc Linh',
+                'email'         => 'linh.tn@smarttrip.danang.gov.vn',
+                'mat_khau'      => $defaultPassword,
+                'so_dien_thoai' => '0905200085',
+                'ma_chuc_vu'    => 'CV10', // chuyen_vien_marketing
+                'tinh_trang'    => 1,
+                'created_at'    => now()->subMonths(2),
+                'updated_at'    => now(),
+            ],
+            [
+                'ma_admin'      => 'AD12',
+                'ma_nguoi_dung' => 'ND86',
+                'ho_ten'        => 'Lê Việt Hùng',
+                'email'         => 'hung.lv@smarttrip.danang.gov.vn',
+                'mat_khau'      => $defaultPassword,
+                'so_dien_thoai' => '0905200086',
+                'ma_chuc_vu'    => 'CV05', // dieu_hanh_tour
+                'tinh_trang'    => 1,
+                'created_at'    => now()->subMonths(2),
+                'updated_at'    => now(),
+            ],
+            [
+                'ma_admin'      => 'AD13',
+                'ma_nguoi_dung' => 'ND87',
+                'ho_ten'        => 'Nguyễn Thị Hoài Phương',
+                'email'         => 'phuong.nth@smarttrip.danang.gov.vn',
+                'mat_khau'      => $defaultPassword,
+                'so_dien_thoai' => '0905200087',
+                'ma_chuc_vu'    => 'CV07', // ke_toan_tai_chinh
+                'tinh_trang'    => 1,
+                'created_at'    => now()->subMonth(),
+                'updated_at'    => now(),
+            ],
+            [
+                'ma_admin'      => 'AD14',
+                'ma_nguoi_dung' => 'ND88',
+                'ho_ten'        => 'Đinh Anh Khoa',
+                'email'         => 'khoa.da@smarttrip.danang.gov.vn',
+                'mat_khau'      => $defaultPassword,
+                'so_dien_thoai' => '0905200088',
+                'ma_chuc_vu'    => 'CV09', // quan_ly_doi_tac
+                'tinh_trang'    => 1,
+                'created_at'    => now()->subMonth(),
+                'updated_at'    => now(),
+            ],
+        ];
+
+        DB::table('admins')->upsert($admins, ['ma_admin']);
     }
 }

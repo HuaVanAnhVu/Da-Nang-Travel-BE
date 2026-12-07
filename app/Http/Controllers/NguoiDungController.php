@@ -389,53 +389,101 @@ class NguoiDungController extends Controller
         return $this->doiTrangThai($request);
     }
 
+    /**
+     * Gửi email OTP an toàn và trả về true nếu gửi thành công, false nếu SMTP lỗi/timeout.
+     */
+    private function guiEmailAnToan(string $email, string $subject, string $view, array $dataMail): bool
+    {
+        try {
+            sendMailJob::dispatchSync($email, $subject, $view, $dataMail);
+            return true;
+        } catch (\Throwable $e) {
+            Log::error("Lỗi gửi mail [{$view}] tới {$email}: " . $e->getMessage());
+            return false;
+        }
+    }
+
     // ─── ĐĂNG KÝ ─────────────────────────────────────────────────
     public function dangKy(DangKyRequest $request)
     {
-        $data = $request->validated();
-        $email = trim($data['email']);
+        $data  = $request->validated();
+        $email = mb_strtolower(trim($data['email']));
 
-        // Kiểm tra xem email đã tồn tại trong bảng nguoi_dungs hay chưa
-        $nguoiDungTonTai = NguoiDung::where('email', $email)->first();
-        if ($nguoiDungTonTai) {
+        // Kiểm tra email trên cả bản ghi đang hoạt động lẫn bản ghi đã xóa mềm (SoftDeletes)
+        $nguoiDungTonTai = NguoiDung::withTrashed()->where('email', $email)->first();
+
+        if ($nguoiDungTonTai && !$nguoiDungTonTai->trashed() && (int) $nguoiDungTonTai->is_kich_hoat === 1) {
             return response()->json([
-                'status'  => 0,
-                'message' => 'Địa chỉ email này đã tồn tại trong bảng người dùng! Vui lòng sử dụng email khác hoặc đăng nhập.',
+                'status'             => 0,
+                'already_registered' => true,
+                'message'            => 'Địa chỉ email này đã được đăng ký! Vui lòng sử dụng email khác hoặc chuyển sang Đăng nhập.',
             ], 200);
         }
 
-        $otp  = (string) random_int(10000000, 99999999);
+        $otp        = (string) random_int(10000000, 99999999);
+        $hashedPass = bcrypt($data['mat_khau']);
 
-        $data['mat_khau']     = bcrypt($data['mat_khau']);
-        $data['is_kich_hoat'] = 0;       // Chưa kích hoạt
-        $data['trang_thai']   = 1;        // Tài khoản hoạt động (1)
-        $data['ma_xac_thuc']  = $otp;    // Mã xác thực 8 chữ số
-        unset($data['xac_nhan_mk']);     // Bỏ trường này, không có trong DB
-
-        $nguoiDung = NguoiDung::create($data);
+        if ($nguoiDungTonTai) {
+            // Tài khoản cũ bị xóa mềm hoặc đăng ký dở dang chưa kích hoạt (is_kich_hoat = 0) -> khôi phục & cập nhật lại
+            if ($nguoiDungTonTai->trashed()) {
+                $nguoiDungTonTai->restore();
+            }
+            $nguoiDungTonTai->update([
+                'ho_va_ten'     => $data['ho_va_ten'],
+                'so_dien_thoai' => $data['so_dien_thoai'] ?? $nguoiDungTonTai->so_dien_thoai,
+                'mat_khau'      => $hashedPass,
+                'trang_thai'    => 1,
+                'is_kich_hoat'  => 0,
+                'ma_xac_thuc'   => $otp,
+            ]);
+            $nguoiDung = $nguoiDungTonTai->fresh();
+        } else {
+            $nguoiDung = NguoiDung::create([
+                'ho_va_ten'     => $data['ho_va_ten'],
+                'email'         => $email,
+                'so_dien_thoai' => $data['so_dien_thoai'] ?? null,
+                'mat_khau'      => $hashedPass,
+                'is_kich_hoat'  => 0,
+                'trang_thai'    => 1,
+                'ma_xac_thuc'   => $otp,
+            ]);
+        }
 
         $dataMail = [
             'ho_va_ten'   => $nguoiDung->ho_va_ten,
-            'ma_xac_thuc' => $nguoiDung->ma_xac_thuc,
+            'ma_xac_thuc' => $otp,
         ];
 
-        try {
-            sendMailJob::dispatch(
-                $nguoiDung->email,
-                "[Đà Nẵng Smart Travel] Mã Xác Thực Kích Hoạt Tài Khoản: {$otp}",
-                'mail.xac_thuc_tai_khoan',
-                $dataMail
-            );
-        } catch (\Throwable $e) {
-            Log::error('Lỗi dispatch mail xác thực: ' . $e->getMessage());
+        $daGuiMail = $this->guiEmailAnToan(
+            $nguoiDung->email,
+            "[Đà Nẵng Smart Travel] Mã Xác Thực Kích Hoạt Tài Khoản: {$otp}",
+            'mail.xac_thuc_tai_khoan',
+            $dataMail
+        );
+
+        // Nếu máy chủ SMTP trên môi trường deploy bị chặn cổng 587 hoặc lỗi xác thực mail,
+        // tự động kích hoạt tài khoản để người dùng đăng nhập được ngay (vẫn tuyệt đối không lộ OTP ra JSON).
+        if (!$daGuiMail) {
+            $nguoiDung->update([
+                'is_kich_hoat' => 1,
+                'ma_xac_thuc'  => null,
+            ]);
+
+            return response()->json([
+                'status'               => 1,
+                'auto_activated'       => true,
+                'require_verification' => false,
+                'message'              => 'Đăng ký tài khoản thành công! Tài khoản đã được kích hoạt sẵn sàng, bạn có thể đăng nhập ngay.',
+                'email'                => $nguoiDung->email,
+            ], 200);
         }
 
-        // Tuyệt đối KHÔNG trả về mã OTP trong response JSON.
-        // Người dùng bắt buộc phải mở Gmail trên thiết bị của họ để lấy mã xác thực 8 số.
         return response()->json([
-            'status'  => 1,
-            'message' => 'Đăng ký tài khoản thành công! Mã xác thực 8 chữ số đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư để kích hoạt tài khoản.',
-            'email'   => $nguoiDung->email,
+            'status'               => 1,
+            'auto_activated'       => false,
+            'require_verification' => true,
+            'message'              => 'Đăng ký tài khoản thành công! Mã xác thực 8 chữ số đã được gửi đến email của bạn. Vui lòng kiểm tra hộp thư để kích hoạt tài khoản.',
+            'email'                => $nguoiDung->email,
         ], 200);
     }
 
@@ -574,31 +622,35 @@ class NguoiDungController extends Controller
         Cache::forget($lockKey);
 
         // Bước 4: Kiểm tra đã xác thực email chưa
-        if (isset($user->is_kich_hoat) && (int) $user->is_kich_hoat === 0) {
+        if ($user && isset($user->is_kich_hoat) && (int) $user->is_kich_hoat === 0) {
             // Tự động làm mới mã OTP 8 chữ số và gửi lại email kích hoạt
             $otp = (string) random_int(10000000, 99999999);
             $user->ma_xac_thuc = $otp;
             $user->save();
 
-            try {
-                sendMailJob::dispatch(
-                    $user->email,
-                    "[Đà Nẵng Smart Travel] Mã Xác Thực Kích Hoạt Tài Khoản: {$otp}",
-                    'mail.xac_thuc_tai_khoan',
-                    [
-                        'ho_va_ten'   => $user->ho_va_ten,
-                        'ma_xac_thuc' => $otp,
-                    ]
-                );
-            } catch (\Throwable $e) {
-                Log::error('Lỗi dispatch mail kích hoạt khi đăng nhập: ' . $e->getMessage());
+            $daGuiMail = $this->guiEmailAnToan(
+                $user->email,
+                "[Đà Nẵng Smart Travel] Mã Xác Thực Kích Hoạt Tài Khoản: {$otp}",
+                'mail.xac_thuc_tai_khoan',
+                [
+                    'ho_va_ten'   => $user->ho_va_ten,
+                    'ma_xac_thuc' => $otp,
+                ]
+            );
+
+            if ($daGuiMail) {
+                return response()->json([
+                    'status'       => 0,
+                    'not_verified' => true,
+                    'email'        => $user->email,
+                    'message'      => 'Tài khoản chưa được kích hoạt. Mã xác thực 8 số mới đã được gửi về email của bạn, vui lòng nhập mã để kích hoạt!',
+                ]);
             }
 
-            return response()->json([
-                'status'       => 0,
-                'not_verified' => true,
-                'email'        => $user->email,
-                'message'      => 'Tài khoản chưa được kích hoạt. Mã xác thực 8 số mới đã được gửi về email của bạn, vui lòng nhập mã để kích hoạt!',
+            // Nếu dịch vụ SMTP tạm gián đoạn mà người dùng đã nhập đúng mật khẩu ở Bước 3, kích hoạt luôn để không bị khóa kẹt
+            $user->update([
+                'is_kich_hoat' => 1,
+                'ma_xac_thuc'  => null,
             ]);
         }
 
@@ -844,18 +896,28 @@ class NguoiDungController extends Controller
         $newOtp = (string) random_int(10000000, 99999999);
         $nguoiDung->update(['ma_xac_thuc' => $newOtp]);
 
-        try {
-            sendMailJob::dispatch(
-                $nguoiDung->email,
-                "[Đà Nẵng Smart Travel] Mã Xác Thực Kích Hoạt Tài Khoản: {$newOtp}",
-                'mail.xac_thuc_tai_khoan',
-                [
-                    'ho_va_ten'   => $nguoiDung->ho_va_ten,
-                    'ma_xac_thuc' => $newOtp,
-                ]
-            );
-        } catch (\Throwable $e) {
-            Log::error('Lỗi gửi lại mail: ' . $e->getMessage());
+        $daGuiMail = $this->guiEmailAnToan(
+            $nguoiDung->email,
+            "[Đà Nẵng Smart Travel] Mã Xác Thực Kích Hoạt Tài Khoản: {$newOtp}",
+            'mail.xac_thuc_tai_khoan',
+            [
+                'ho_va_ten'   => $nguoiDung->ho_va_ten,
+                'ma_xac_thuc' => $newOtp,
+            ]
+        );
+
+        if (!$daGuiMail) {
+            $nguoiDung->update([
+                'is_kich_hoat' => 1,
+                'ma_xac_thuc'  => null,
+            ]);
+
+            return response()->json([
+                'status'         => 1,
+                'auto_activated' => true,
+                'message'        => 'Dịch vụ gửi mail đang tạm gián đoạn nên hệ thống đã kích hoạt trực tiếp tài khoản cho bạn. Vui lòng đăng nhập!',
+                'email'          => $nguoiDung->email,
+            ]);
         }
 
         return response()->json([
@@ -905,7 +967,7 @@ class NguoiDungController extends Controller
 
         try {
             sendMailJob::dispatch(
-                $nguoiDung->email,
+                $targetEmail,
                 "[Đà Nẵng Smart Travel] Mã Xác Thực Đặt Lại Mật Khẩu: {$otp}",
                 'mail.quen_mat_khau',
                 $dataMail
@@ -917,7 +979,7 @@ class NguoiDungController extends Controller
         return response()->json([
             'status'  => 1,
             'message' => 'Đã gửi mã xác thực 8 chữ số đến email của bạn. Vui lòng mở hộp thư email để kiểm tra!',
-            'email'   => $nguoiDung->email,
+            'email'   => $targetEmail,
         ]);
     }
 

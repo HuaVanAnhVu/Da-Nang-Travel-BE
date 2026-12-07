@@ -11,11 +11,42 @@ class DangKyRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $merged = [];
+
+        if ($this->has('ho_va_ten') && is_string($this->ho_va_ten)) {
+            $merged['ho_va_ten'] = trim($this->ho_va_ten);
+        } elseif (!$this->filled('ho_va_ten') && $this->filled('ho_ten')) {
+            $merged['ho_va_ten'] = trim((string) $this->ho_ten);
+        }
+
+        if ($this->has('email') && is_string($this->email)) {
+            $merged['email'] = mb_strtolower(trim($this->email));
+        }
+
+        if ($this->has('so_dien_thoai') && is_string($this->so_dien_thoai)) {
+            $sdt = preg_replace('/\s+/', '', trim($this->so_dien_thoai));
+            $merged['so_dien_thoai'] = $sdt !== '' ? $sdt : null;
+        }
+
+        if (!$this->filled('xac_nhan_mk')) {
+            $confirm = $this->mat_khau_xac_nhan ?? $this->password_confirmation ?? null;
+            if ($confirm !== null) {
+                $merged['xac_nhan_mk'] = $confirm;
+            }
+        }
+
+        if (!empty($merged)) {
+            $this->merge($merged);
+        }
+    }
+
     public function rules(): array
     {
         return [
             'ho_va_ten'     => 'required|string|max:255',
-            'email'         => 'required|email|max:255|unique:nguoi_dungs,email',
+            'email'         => 'required|email|max:255',
             'so_dien_thoai' => 'nullable|string|max:20',
             'mat_khau'      => 'required|string|min:6',
             'xac_nhan_mk'   => 'nullable|same:mat_khau',

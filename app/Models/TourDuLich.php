@@ -53,4 +53,18 @@ class TourDuLich extends Model
         return $this->attributes['ma_tour'] ?? null;
     }
 
+    public function doiTac()
+    {
+        return $this->belongsTo(HoSoDoiTac::class, 'ma_doi_tac', 'ma_doi_tac');
+    }
+
+    public function lichKhoiHanhs()
+    {
+        return $this->hasMany(LichKhoiHanh::class, 'ma_tour', 'ma_tour');
+    }
+
+    public function tuyenDiems()
+    {
+        return $this->hasMany(TuyenDiemTour::class, 'ma_tour', 'ma_tour');
+    }
 }

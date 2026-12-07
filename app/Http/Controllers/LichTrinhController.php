@@ -7,6 +7,7 @@ use App\Models\DiaDiem;
 use App\Models\LichTrinh;
 use App\Models\NguoiDung;
 use App\Models\SoThichDuKhach;
+use App\Services\LoTrinhAiOptimizerService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -49,159 +50,135 @@ class LichTrinhController extends Controller
     }
 
     /**
-     * Thuật toán AI lập lịch trình du lịch thông minh dựa trên cơ sở dữ liệu POI & sở thích
+     * Thuật toán AI lập lịch trình du lịch thông minh qua LoTrinhAiOptimizerService (GA + Time-Window + Thời tiết + Ngân sách tổng)
      */
     public function goiYLichTrinh(Request $request)
     {
-        $soNgay = max(1, min(7, (int)($request->so_ngay ?? 3)));
-        $nganSach = (float)($request->ngan_sach ?? 5000000);
-        $phuongTien = $request->phuong_tien ?? 'xe_may';
-        $nhipDo = $request->nhip_do ?? 'vua_phai';
-        $soNguoi = max(1, (int)($request->so_nguoi ?? 2));
-        $selectedPoiIds = $request->selected_poi_ids ?? [];
+        $soNgayParam = max(1, min(14, (int) ($request->so_ngay ?? 3)));
+        $soNguoi     = max(1, (int) ($request->so_nguoi_lon ?? $request->so_nguoi ?? 2));
+        $phuongTien  = (string) ($request->phuong_tien ?? 'xe_may');
+        $nhipDo      = (string) ($request->nhip_do ?? 'vua_phai');
 
-        $query = DiaDiem::leftJoin('danh_muc_dia_diems', 'dia_diems.ma_danh_muc', '=', 'danh_muc_dia_diems.ma_danh_muc')
-            ->leftJoin('xa_phuongs', 'dia_diems.ma_xa', '=', 'xa_phuongs.ma_xa')
-            ->leftJoin('quan_huyens', 'xa_phuongs.ma_huyen', '=', 'quan_huyens.ma_huyen')
-            ->where('dia_diems.trang_thai_duyet', 'da_duyet')
-            ->whereNull('dia_diems.deleted_at')
-            ->select(
-                'dia_diems.*',
-                'danh_muc_dia_diems.ten_danh_muc',
-                'xa_phuongs.ten_xa',
-                'quan_huyens.ten_huyen'
-            );
+        $cfgRows = DB::table('cau_hinh_he_thongs')->pluck('gia_tri', 'khoa_cau_hinh');
+        $params  = array_merge($request->all(), [
+            'so_ngay'           => $soNgayParam,
+            'so_nguoi_lon'      => $soNguoi,
+            'so_tre_em'         => max(0, (int) ($request->so_tre_em ?? 0)),
+            'ngan_sach'         => (float) ($request->ngan_sach ?? 5000000),
+            'phuong_tien'       => $phuongTien,
+            'nhip_do'           => $nhipDo,
+            'w_so_thich'        => $request->input('w_so_thich', round((float) ($cfgRows['TRONG_SO_SO_THICH'] ?? 0.35) * 100)),
+            'w_khoang_cach'     => $request->input('w_khoang_cach', round((float) ($cfgRows['TRONG_SO_KHOANG_CACH'] ?? 0.25) * 100)),
+            'w_thoi_tiet'       => $request->input('w_thoi_tiet', round((float) ($cfgRows['TRONG_SO_THOI_TIET'] ?? 0.15) * 100)),
+            'w_chi_phi'         => $request->input('w_chi_phi', round((float) ($cfgRows['TRONG_SO_CHI_PHI'] ?? 0.15) * 100)),
+            'w_danh_gia'        => $request->input('w_danh_gia', round((float) ($cfgRows['TRONG_SO_DANH_GIA'] ?? 0.10) * 100)),
+            'quan_the'          => $request->input('quan_the', (int) ($cfgRows['GA_QUAN_THE'] ?? 100)),
+            'the_he'            => $request->input('the_he', (int) ($cfgRows['GA_SO_THE_HE'] ?? 250)),
+            'tiLeLaiGhep'       => $request->input('tiLeLaiGhep', (float) ($cfgRows['GA_TI_LE_LAI_GHEP'] ?? 0.85)),
+            'tiLeDotBien'       => $request->input('tiLeDotBien', (float) ($cfgRows['GA_TI_LE_DOT_BIEN'] ?? 0.08)),
+            'chienLuocChonLoc'  => $request->input('chienLuocChonLoc', (string) ($cfgRows['GA_CHIEN_LUOC'] ?? 'Tournament Selection')),
+            'bao_toan_tot_nhat' => $request->has('bao_toan_tot_nhat')
+                ? filter_var($request->input('bao_toan_tot_nhat'), FILTER_VALIDATE_BOOLEAN)
+                : ((string) ($cfgRows['GA_ELITISM'] ?? '1') === '1'),
+        ]);
 
-        $pois = $query->get();
+        $optimizer = app(LoTrinhAiOptimizerService::class);
+        $opt       = $optimizer->optimize($params);
 
-        if ($pois->isEmpty()) {
+        if (empty($opt['status'])) {
             return response()->json([
                 'status'  => 0,
-                'message' => 'Hệ thống chưa có đủ địa điểm để tạo lịch trình.',
+                'message' => $opt['message'] ?? 'Hệ thống chưa có đủ địa điểm để tạo lịch trình.',
             ], 200);
         }
 
-        $diemMoiNgay = match ($nhipDo) {
-            'thu_tha', 'thong_tha' => 2,
-            'day_dac'              => 4,
-            default                => 3,
-        };
-
-        // Ưu tiên các điểm do người dùng chọn trước (từ trang Yêu Thích hoặc Khám Phá), sau đó bổ sung điểm phù hợp
-        $prioritized = collect();
-        if (!empty($selectedPoiIds) && is_array($selectedPoiIds)) {
-            $prioritized = $pois->whereIn('ma_dia_diem', $selectedPoiIds)->values();
-        }
-        $others = $pois->whereNotIn('ma_dia_diem', $prioritized->pluck('ma_dia_diem')->toArray())->shuffle();
-        $pool = $prioritized->merge($others)->values();
-
-        $scheduleDays = [];
-        $totalEstimatedCost = 0;
-        $totalDistanceKm = 0;
-        $poiIndex = 0;
-        $poolCount = $pool->count();
-
-        $timeSlots = [
-            2 => [
-                ['start' => '08:30', 'end' => '11:30', 'label' => 'Buổi sáng - Khám phá & Check-in'],
-                ['start' => '15:00', 'end' => '18:30', 'label' => 'Buổi chiều - Thưởng ngoạn hoàng hôn'],
-            ],
-            3 => [
-                ['start' => '08:00', 'end' => '11:00', 'label' => 'Buổi sáng - Khởi động & Điểm nhấn văn hóa'],
-                ['start' => '14:00', 'end' => '17:00', 'label' => 'Buổi chiều - Trải nghiệm sinh thái / giải trí'],
-                ['start' => '18:30', 'end' => '21:30', 'label' => 'Buổi tối - Ẩm thực & Phố đi bộ Sông Hàn'],
-            ],
-            4 => [
-                ['start' => '07:30', 'end' => '10:30', 'label' => 'Buổi sáng sớm - Ngắm bình minh'],
-                ['start' => '11:00', 'end' => '13:30', 'label' => 'Buổi trưa - Ẩm thực & Nghỉ ngơi'],
-                ['start' => '14:30', 'end' => '17:30', 'label' => 'Buổi chiều - Check-in danh thắng'],
-                ['start' => '19:00', 'end' => '22:00', 'label' => 'Buổi tối - Khám phá Đà Nẵng về đêm'],
-            ],
-        ];
-
-        $slotsForDay = $timeSlots[$diemMoiNgay] ?? $timeSlots[3];
-
-        // Điểm xuất phát gốc (Sân bay DAD)
-        $prevLat = 16.0544;
-        $prevLng = 108.2022;
-
-        for ($day = 1; $day <= $soNgay; $day++) {
-            $dayStops = [];
-            $dayCost = 0;
-            $dayDist = 0;
-
-            for ($slotIdx = 0; $slotIdx < $diemMoiNgay; $slotIdx++) {
-                $poi = $pool[$poiIndex % $poolCount];
-                $poiIndex++;
-
-                $slot = $slotsForDay[$slotIdx];
-                $ticketCost = (float)($poi->gia_tham_khao ?? 0) * $soNguoi;
-                $dayCost += $ticketCost;
-
-                $lat = (float)($poi->vi_do ?: 16.06);
-                $lng = (float)($poi->kinh_do ?: 108.22);
-                $distance = max(1.2, $this->haversineKm($prevLat, $prevLng, $lat, $lng));
-                $prevLat = $lat;
-                $prevLng = $lng;
-
-                $speedKmh = $phuongTien === 'di_bo' ? 6 : ($phuongTien === 'o_to' ? 32 : 35);
-                $driveTime = max(5, (int)round(($distance / $speedKmh) * 60));
-
-                $dayDist += $distance;
-                $totalDistanceKm += $distance;
-
-                $dayStops[] = [
-                    'thu_tu'              => $slotIdx + 1,
-                    'ma_dia_diem'         => $poi->ma_dia_diem,
-                    'ten_dia_diem'        => $poi->ten_dia_diem,
-                    'hinh_anh'            => $poi->hinh_anh ?: 'https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=600&auto=format&fit=crop&q=80',
-                    'dia_chi'             => $poi->dia_chi,
-                    'mo_ta'               => $poi->mo_ta ?: 'Điểm tham quan nổi bật tại Đà Nẵng.',
-                    'gio_den'             => $slot['start'],
-                    'gio_roi'             => $slot['end'],
-                    'khung_gio_label'     => $slot['label'],
-                    'khoang_cach_km'      => $distance,
-                    'thoi_gian_di_chuyen' => "{$driveTime} phút",
-                    'thoi_gian_di_chuyen_phut' => $driveTime,
-                    'chi_phi_uoc_tinh'    => $ticketCost,
-                    'gia_tham_khao'       => (float)($poi->gia_tham_khao ?? 0),
-                    'khoa_diem'           => in_array($poi->ma_dia_diem, $selectedPoiIds),
-                    'ghi_chu'             => 'Tuyến tối ưu Valhalla dọc khu vực ' . ($poi->ten_huyen ?: 'Đà Nẵng'),
-                    'kinh_do'             => $lng,
-                    'vi_do'               => $lat,
-                    'ten_danh_muc'        => $poi->ten_danh_muc ?? 'Danh thắng',
+        $soNgay = (int) $opt['so_ngay'];
+        $mappedDays = [];
+        foreach (($opt['lich_trinh_chi_tiet'] ?? []) as $dayRow) {
+            $mappedStops = [];
+            foreach (($dayRow['stops'] ?? []) as $idx => $stop) {
+                $travelMin = (int) ($stop['thoi_gian_di_chuyen_phut'] ?? 0);
+                $mappedStops[] = [
+                    'thu_tu'                   => $idx + 1,
+                    'ma_dia_diem'              => (string) $stop['ma_dia_diem'],
+                    'ten_dia_diem'             => (string) $stop['ten_dia_diem'],
+                    'hinh_anh'                 => (string) $stop['hinh_anh'],
+                    'dia_chi'                  => (string) $stop['dia_chi'],
+                    'mo_ta'                    => (string) ($stop['mo_ta'] ?: 'Điểm dừng chân nổi bật tại Đà Nẵng.'),
+                    'gio_den'                  => (string) $stop['gio_bat_dau'],
+                    'gio_roi'                  => (string) $stop['gio_ket_thuc'],
+                    'khung_gio_label'          => (string) ($stop['khop_the'] ?: $stop['ten_danh_muc']),
+                    'khoang_cach_km'           => (float) ($stop['khoang_cach_km'] ?? 0),
+                    'thoi_gian_di_chuyen'      => "{$travelMin} phút",
+                    'thoi_gian_di_chuyen_phut' => $travelMin,
+                    'chi_phi_uoc_tinh'         => (float) ($stop['tong_gia'] ?? 0),
+                    'gia_tham_khao'            => (float) ($stop['gia_tham_khao'] ?? 0),
+                    'gia_moi_nguoi'            => (float) ($stop['gia_moi_nguoi'] ?? 0),
+                    'chi_phi_hien_thi_label'   => $stop['chi_phi_hien_thi_label'] ?? null,
+                    'khoa_diem'                => (bool) ($stop['duoc_chon_thu_cong'] ?? false),
+                    'ghi_chu'                  => (string) ($stop['mo_ta_vi_tri'] ?: 'Tuyến tối ưu GA + OpenFreeMap'),
+                    'kinh_do'                  => (float) $stop['kinh_do'],
+                    'vi_do'                    => (float) $stop['vi_do'],
+                    'ten_danh_muc'             => (string) ($stop['ten_danh_muc'] ?? 'Danh thắng'),
+                    'loai_diem_dung'           => (string) ($stop['loai_diem_dung'] ?? 'tham_quan'),
+                    'loai_bua_an'              => $stop['loai_bua_an'] ?? null,
+                    'badge_bua_an'             => $stop['badge_bua_an'] ?? null,
+                    'la_diem_nghi_khach_san'   => (bool) ($stop['la_diem_nghi_khach_san'] ?? false),
+                    'la_diem_nghi_tai_cho'     => (bool) ($stop['la_diem_nghi_tai_cho'] ?? false),
+                    'la_dem_tinh_tien'         => (bool) ($stop['la_dem_tinh_tien'] ?? false),
+                    'so_phong'                 => (int) ($stop['so_phong'] ?? 0),
+                    'link_dat_phong'           => (string) ($stop['link_dat_phong'] ?? ''),
+                    'the_khop_voi_nguoi_dung'  => $stop['the_khop_voi_nguoi_dung'] ?? [],
+                    'khop_mua_label'           => $stop['khop_mua_label'] ?? null,
+                    'scores_detail'            => $stop['scores_detail'] ?? null,
+                    'la_su_kien_cau_rong'      => (bool) ($stop['la_su_kien_cau_rong'] ?? false),
+                    'badge_su_kien'            => $stop['badge_su_kien'] ?? null,
                 ];
             }
 
-            $dayEstExpense = $dayCost + ($soNguoi * 350000);
-            $totalEstimatedCost += $dayEstExpense;
-
-            $scheduleDays[] = [
-                'ngay_thu_may' => $day,
-                'tieu_de_ngay' => "Ngày {$day}: " . ($day === 1 ? 'Khám phá Trung tâm & Biển' : ($day === 2 ? 'Danh thắng Sơn Trà & Di sản' : 'Bà Nà & Trải nghiệm Đêm')),
-                'chi_phi_ngay' => $dayEstExpense,
-                'tong_km'      => round($dayDist, 1),
-                'so_diem'      => count($dayStops),
-                'stops'        => $dayStops,
+            $mappedDays[] = [
+                'ngay_thu_may'           => (int) $dayRow['ngay_thu_may'],
+                'ngay_thuc_te'           => $dayRow['ngay_thuc_te'] ?? null,
+                'tieu_de_ngay'           => (string) $dayRow['tieu_de_ngay'],
+                'chi_phi_ve_ngay'        => (float) ($dayRow['chi_phi_ve_ngay'] ?? 0),
+                'chi_phi_an_uong_ngay'   => (float) ($dayRow['chi_phi_an_uong_ngay'] ?? 0),
+                'chi_phi_luu_tru_ngay'   => (float) ($dayRow['chi_phi_luu_tru_ngay'] ?? 0),
+                'chi_phi_di_chuyen_ngay' => (float) ($dayRow['chi_phi_di_chuyen_ngay'] ?? 0),
+                'chi_phi_ngay'           => (float) ($dayRow['chi_phi_ngay'] ?? 0),
+                'tong_km'                => (float) ($dayRow['tong_km'] ?? 0),
+                'so_diem'                => count($mappedStops),
+                'thoi_tiet'              => $dayRow['thoi_tiet'] ?? null,
+                'co_su_kien_cau_rong'    => (bool) ($dayRow['co_su_kien_cau_rong'] ?? false),
+                'stops'                  => $mappedStops,
             ];
         }
-
-        $fitRate = round(93.0 + (crc32($phuongTien . $nhipDo . $soNgay) % 60) / 10, 1);
 
         return response()->json([
             'status'  => 1,
             'message' => 'Lập kế hoạch lịch trình thông minh thành công!',
             'data'    => [
-                'ten_lich_trinh'       => "Lịch trình Đà Nẵng {$soNgay}N" . ($soNgay > 1 ? ($soNgay - 1) . 'Đ' : '') . ' Thông Minh',
-                'so_ngay'              => $soNgay,
-                'ngan_sach'            => $nganSach,
-                'so_nguoi'             => $soNguoi,
-                'phuong_tien'          => $phuongTien,
-                'nhip_do'              => $nhipDo,
-                'tong_chi_phi_du_kien' => $totalEstimatedCost,
-                'tong_quang_duong_km'  => round($totalDistanceKm, 1),
-                'ti_le_phu_hop'        => $fitRate,
-                'days'                 => $scheduleDays,
+                'ten_lich_trinh'        => "Lịch trình Đà Nẵng {$soNgay}N" . ($soNgay > 1 ? ($soNgay - 1) . 'Đ' : '') . ' Thông Minh',
+                'ho_so_dau_vao'         => $opt['ho_so_dau_vao'] ?? null,
+                'so_ngay'               => $soNgay,
+                'ngay_khoi_hanh'        => $opt['ngay_khoi_hanh'] ?? null,
+                'ngay_ket_thuc'         => $opt['ngay_ket_thuc'] ?? null,
+                'ngan_sach'             => $opt['ngan_sach'],
+                'so_nguoi'              => $opt['tong_nguoi'],
+                'phuong_tien'           => $phuongTien,
+                'nhip_do'               => $opt['nhip_do'],
+                'tong_chi_phi_du_kien'  => $opt['tong_chi_phi'],
+                'tong_quang_duong_km'   => $opt['tong_quang_duong_km'],
+                'ti_le_phu_hop'         => $opt['fitness_tong_the'],
+                'trong_ngan_sach'       => $opt['trong_ngan_sach'],
+                'tien_du_phong_de_xuat' => $opt['tien_du_phong_de_xuat'],
+                'chi_tiet_chi_phi'      => $opt['chi_tiet_chi_phi'],
+                'khach_san_chon'        => $opt['khach_san_chon'],
+                'goi_y_khach_san'       => $opt['goi_y_khach_san'],
+                'phan_tich_mua'         => $opt['phan_tich_mua'] ?? null,
+                'phan_tich_so_thich'    => $opt['phan_tich_so_thich'] ?? null,
+                'phan_tich_thoi_tiet'   => $opt['phan_tich_thoi_tiet'],
+                'thong_ke_ga'           => $opt['thong_ke_ga'],
+                'days'                  => $mappedDays,
             ],
         ], 200);
     }
@@ -223,8 +200,10 @@ class LichTrinhController extends Controller
         $soNgay = max(1, (int)($request->so_ngay ?? 3));
         $nganSach = (float)($request->ngan_sach ?? $request->tong_ngan_sach ?? 5000000);
         $soNguoi = (int)($request->so_nguoi ?? 2);
-        $phuongTien = in_array($request->phuong_tien, ['di_bo', 'xe_may', 'o_to']) ? $request->phuong_tien : 'xe_may';
-        $nhipDo = in_array($request->nhip_do, ['thu_tha', 'vua_phai', 'day_dac']) ? $request->nhip_do : 'vua_phai';
+        $phuongTienMap = ['walk' => 'di_bo', 'di_bo' => 'di_bo', 'car' => 'o_to', 'o_to' => 'o_to', 'bike' => 'xe_may', 'xe_may' => 'xe_may'];
+        $phuongTien = $phuongTienMap[(string) $request->phuong_tien] ?? 'xe_may';
+        $nhipDoMap = ['thong_tha' => 'thu_tha', 'thu_tha' => 'thu_tha', 'vua_phai' => 'vua_phai', 'day_dac' => 'day_dac'];
+        $nhipDo = $nhipDoMap[(string) $request->nhip_do] ?? 'vua_phai';
         $tongChiPhi = (float)($request->tong_chi_phi_du_kien ?? 0);
         $tiLePhuHop = (float)($request->ti_le_phu_hop ?? 95.0);
         $days = $request->days ?? [];
@@ -232,7 +211,7 @@ class LichTrinhController extends Controller
         $ngayBatDau = $request->ngay_bat_dau ?? date('Y-m-d');
         $ngayKetThuc = $request->ngay_ket_thuc ?? date('Y-m-d', strtotime('+' . ($soNgay - 1) . ' days'));
 
-        $validPoiIds = DiaDiem::pluck('ma_dia_diem')->toArray();
+        $validPoiIds = DiaDiem::pluck('ma_dia_diem')->map(fn($v) => (string) $v)->toArray();
 
         return DB::transaction(function () use (
             $request, $user, $tenLichTrinh, $ngayBatDau, $ngayKetThuc, $nganSach, $soNguoi,
@@ -275,21 +254,72 @@ class LichTrinhController extends Controller
                 ]);
             }
 
-            $fallbackPoiId = $validPoiIds[0] ?? 1;
+            $fallbackPoiId = $validPoiIds[0] ?? 'POI01';
+            $validCatIds   = DB::table('danh_muc_dia_diems')->pluck('ma_danh_muc')->map(fn($v) => (string) $v)->toArray();
+            $defaultWard   = DB::table('xa_phuongs')->select('ma_xa', 'ma_huyen')->first();
+            $defaultMaXa   = $defaultWard ? (string) $defaultWard->ma_xa : '20203';
+            $defaultMaHuyen = $defaultWard ? ($defaultWard->ma_huyen ?? null) : null;
+            $customCache   = [];
 
             foreach ($days as $d) {
-                $ngayThuMay = (int)($d['ngay_thu_may'] ?? 1);
+                $ngayThuMay = max(1, (int)($d['ngay_thu_may'] ?? 1));
                 $stops = $d['stops'] ?? [];
 
                 foreach ($stops as $idx => $stop) {
-                    $maDiaDiem = ($stop['ma_dia_diem'] ?? '');
-                    if (!$maDiaDiem || !in_array($maDiaDiem, $validPoiIds, true)) {
-                        $maDiaDiem = $fallbackPoiId;
+                    $maDiaDiem = trim((string) ($stop['ma_dia_diem'] ?? ''));
+                    if ($maDiaDiem === '' || !in_array($maDiaDiem, $validPoiIds, true)) {
+                        $tenCustom = trim((string) ($stop['ten_dia_diem'] ?? $stop['ten'] ?? ''));
+                        $latCustom = $stop['vi_do'] ?? $stop['lat'] ?? null;
+                        $lngCustom = $stop['kinh_do'] ?? $stop['lon'] ?? $stop['lng'] ?? null;
+
+                        if ($tenCustom !== '' && is_numeric($latCustom) && is_numeric($lngCustom)) {
+                            $latF     = (float) $latCustom;
+                            $lngF     = (float) $lngCustom;
+                            $cacheKey = mb_strtolower($tenCustom) . '|' . round($latF, 4) . '|' . round($lngF, 4);
+
+                            if (isset($customCache[$cacheKey])) {
+                                $maDiaDiem = $customCache[$cacheKey];
+                            } else {
+                                $matchedExisting = DiaDiem::where('ten_dia_diem', $tenCustom)
+                                    ->whereBetween('vi_do', [$latF - 0.001, $latF + 0.001])
+                                    ->whereBetween('kinh_do', [$lngF - 0.001, $lngF + 0.001])
+                                    ->first();
+
+                                if ($matchedExisting) {
+                                    $maDiaDiem = (string) $matchedExisting->ma_dia_diem;
+                                } else {
+                                    $rawCat = trim((string) ($stop['ma_danh_muc'] ?? 'DM01'));
+                                    $maDanhMuc = in_array($rawCat, $validCatIds, true) ? $rawCat : ($validCatIds[0] ?? 'DM01');
+                                    $newPoi = DiaDiem::create([
+                                        'ma_danh_muc'          => $maDanhMuc,
+                                        'ma_xa'                => $defaultMaXa,
+                                        'ma_huyen_cu'          => $defaultMaHuyen,
+                                        'nguoi_tao_id'         => (string) $user->ma_nguoi_dung,
+                                        'ten_dia_diem'         => mb_substr($tenCustom, 0, 255),
+                                        'dia_chi'              => mb_substr(trim((string) ($stop['dia_chi'] ?? 'Đà Nẵng')) ?: 'Đà Nẵng', 0, 255),
+                                        'vi_do'                => $latF,
+                                        'kinh_do'              => $lngF,
+                                        'osm_id'               => str_starts_with($maDiaDiem, 'EXT_') ? $maDiaDiem : null,
+                                        'gio_mo_cua'           => '07:00:00',
+                                        'gio_dong_cua'         => '22:00:00',
+                                        'gia_tham_khao'        => max(0.0, (float) ($stop['gia_tham_khao'] ?? 0)),
+                                        'thoi_luong_tham_quan' => max(15, (int) ($stop['thoi_luong_tham_quan'] ?? 60)),
+                                        'mo_ta'                => (string) ($stop['mo_ta'] ?? 'Điểm dừng chân tùy chỉnh trên bản đồ.'),
+                                        'trang_thai_duyet'     => 'cho_duyet',
+                                    ]);
+                                    $maDiaDiem = (string) $newPoi->ma_dia_diem;
+                                }
+                                $validPoiIds[]          = $maDiaDiem;
+                                $customCache[$cacheKey] = $maDiaDiem;
+                            }
+                        } else {
+                            $maDiaDiem = $fallbackPoiId;
+                        }
                     }
-                    $gioDen = $stop['gio_den'] ?? '08:00';
-                    $gioRoi = $stop['gio_roi'] ?? '10:00';
-                    if (strlen($gioDen) === 5) $gioDen .= ':00';
-                    if (strlen($gioRoi) === 5) $gioRoi .= ':00';
+                    [$gioDen, $gioRoi] = $this->chuanHoaGioDungLuu(
+                        (string) ($stop['gio_den'] ?? $stop['gio_bat_dau'] ?? '08:00'),
+                        (string) ($stop['gio_roi'] ?? $stop['gio_ket_thuc'] ?? '10:00')
+                    );
 
                     ChiTietLichTrinh::create([
                         'ma_lich_trinh'         => $lichTrinh->ma_lich_trinh,
@@ -479,6 +509,7 @@ class LichTrinhController extends Controller
             ->select(
                 'chi_tiet_lich_trinhs.*',
                 'dia_diems.ten_dia_diem',
+                'dia_diems.ma_danh_muc',
                 'dia_diems.hinh_anh',
                 'dia_diems.dia_chi',
                 'dia_diems.mo_ta as poi_mo_ta',
@@ -503,22 +534,36 @@ class LichTrinhController extends Controller
                 'travel_min'   => $dayMin,
                 'so_diem'      => $stops->count(),
                 'stops'        => $stops->map(function ($s) {
+                    $gioDen = substr((string) $s->gio_den_du_kien, 0, 5);
+                    $gioRoi = substr((string) $s->gio_roi_du_kien, 0, 5);
+                    $tenDanhMuc = (string) ($s->ten_danh_muc ?: 'Khám phá');
+                    $isHotel = in_array((string) ($s->ma_danh_muc ?? ''), ['DM09', '9'], true)
+                        || str_contains(mb_strtolower($tenDanhMuc), 'khách sạn')
+                        || str_contains(mb_strtolower($tenDanhMuc), 'resort');
+                    $isDragon = ((string) $s->ma_dia_diem === 'POI04' && $gioDen >= '19:30');
+
                     return [
                         'ma_chi_tiet'              => $s->ma_chi_tiet,
                         'ma_dia_diem'              => $s->ma_dia_diem,
+                        'ma_danh_muc'              => $s->ma_danh_muc ?? null,
                         'ten_dia_diem'             => $s->ten_dia_diem,
-                        'ten_danh_muc'             => $s->ten_danh_muc ?: 'Khám phá',
+                        'ten_danh_muc'             => $tenDanhMuc,
                         'hinh_anh'                 => $s->hinh_anh ?: 'https://images.unsplash.com/photo-1559592413-7cec4d0cae2b?w=600&auto=format&fit=crop&q=80',
                         'dia_chi'                  => $s->dia_chi,
                         'mo_ta'                    => $s->poi_mo_ta ?: 'Điểm dừng chân hấp dẫn trong hành trình.',
-                        'gio_den'                  => substr($s->gio_den_du_kien, 0, 5),
-                        'gio_roi'                  => substr($s->gio_roi_du_kien, 0, 5),
+                        'gio_den'                  => $gioDen,
+                        'gio_roi'                  => $gioRoi,
+                        'gio_bat_dau'              => $gioDen,
+                        'gio_ket_thuc'             => $gioRoi,
+                        'khung_gio'                => "{$gioDen} - {$gioRoi}",
                         'khoang_cach_km'           => round($s->khoang_cach_di_chuyen / 1000, 1),
                         'thoi_gian_di_chuyen'      => "{$s->thoi_gian_di_chuyen} phút",
                         'thoi_gian_di_chuyen_phut' => (int)$s->thoi_gian_di_chuyen,
                         'chi_phi_uoc_tinh'         => (float)$s->chi_phi_du_kien,
                         'gia_tham_khao'            => (float)($s->gia_tham_khao ?? 0),
                         'khoa_diem'                => (bool)$s->khoa_diem,
+                        'la_diem_nghi_khach_san'   => $isHotel,
+                        'la_su_kien_cau_rong'      => $isDragon,
                         'ghi_chu'                  => $s->ghi_chu,
                         'kinh_do'                  => (float)$s->kinh_do,
                         'vi_do'                    => (float)$s->vi_do,
@@ -646,5 +691,39 @@ class LichTrinhController extends Controller
             'status'  => 1,
             'message' => 'Đã xóa kế hoạch du lịch thành công.',
         ], 200);
+    }
+
+    /**
+     * Chuẩn hóa cặp giờ đến - giờ rời dạng HH:MM:SS và bảo đảm gio_den_du_kien < gio_roi_du_kien.
+     */
+    private function chuanHoaGioDungLuu(string $rawDen, string $rawRoi): array
+    {
+        $parseMinutes = static function (string $t, int $defaultMin): int {
+            $clean = trim($t);
+            $parts = explode(':', $clean);
+            if (count($parts) < 2 || !is_numeric($parts[0]) || !is_numeric($parts[1])) {
+                return $defaultMin;
+            }
+            $h = max(0, min(23, (int) $parts[0]));
+            $m = max(0, min(59, (int) $parts[1]));
+            return ($h * 60) + $m;
+        };
+
+        $denMin = $parseMinutes($rawDen, 480);
+        $roiMin = $parseMinutes($rawRoi, 600);
+
+        if ($roiMin <= $denMin) {
+            if ($denMin <= 1424) {
+                $roiMin = $denMin + 15;
+            } else {
+                $roiMin = 1439;
+                $denMin = 1424;
+            }
+        }
+
+        return [
+            sprintf('%02d:%02d:00', intdiv($denMin, 60), $denMin % 60),
+            sprintf('%02d:%02d:00', intdiv($roiMin, 60), $roiMin % 60),
+        ];
     }
 }

@@ -28,4 +28,12 @@ class QuanHuyen extends Model
         'ngay_ngung_hoat_dong',
     ];
 
+    /**
+     * Danh sách địa điểm thuộc quận/huyện.
+     */
+    public function diaDiems()
+    {
+        return $this->hasMany(DiaDiem::class, 'ma_huyen_cu', 'ma_huyen');
+    }
+
 }

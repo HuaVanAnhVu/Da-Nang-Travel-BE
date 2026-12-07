@@ -13,9 +13,10 @@ class CheckInDatTourRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $code = $this->ma_ve ?? $this->code ?? $this->ma_dat_tour ?? $this->ma_don_hang;
+        $code = $this->ma_ve ?? $this->code ?? $this->ma_dat_tour ?? $this->id ?? $this->ma_don ?? $this->ma_don_hang;
         if ($code !== null) {
-            $this->merge(['code' => trim($code)]);
+            $clean = (string) preg_replace('/^(#|ETK-)+/i', '', trim((string) $code));
+            $this->merge(['code' => $clean]);
         }
     }
 

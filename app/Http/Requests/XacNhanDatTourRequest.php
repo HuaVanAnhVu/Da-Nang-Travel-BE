@@ -13,8 +13,10 @@ class XacNhanDatTourRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        if (!$this->filled('ma_dat_tour') && $this->filled('id')) {
-            $this->merge(['ma_dat_tour' => $this->id]);
+        $raw = $this->ma_dat_tour ?? $this->id ?? $this->ma_don ?? $this->code ?? $this->ma_ve;
+        if ($raw !== null) {
+            $clean = (string) preg_replace('/^(#|ETK-)+/i', '', trim((string) $raw));
+            $this->merge(['ma_dat_tour' => $clean]);
         }
     }
 

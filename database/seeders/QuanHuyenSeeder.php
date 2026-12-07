@@ -202,6 +202,24 @@ class QuanHuyenSeeder extends Seeder
                 'loai_don_vi'           => 'huyen',
                 'ngay_ngung_hoat_dong'  => null,
             ],
+
+            // ==========================================
+            // TỈNH THỪA THIÊN HUẾ (MÃ TỈNH: 46)
+            // ==========================================
+            [
+                'ma_huyen'              => '474',
+                'ma_tinh'               => '46',
+                'ten_huyen'             => 'Thành phố Huế',
+                'loai_don_vi'           => 'thanh_pho_thuoc_tinh',
+                'ngay_ngung_hoat_dong'  => null,
+            ],
+            [
+                'ma_huyen'              => '482',
+                'ma_tinh'               => '46',
+                'ten_huyen'             => 'Huyện Phú Lộc',
+                'loai_don_vi'           => 'huyen',
+                'ngay_ngung_hoat_dong'  => null,
+            ],
         ];
 
         foreach ($quanHuyens as $item) {

@@ -239,6 +239,17 @@ class XaPhuongSeeder extends Seeder
             ['ma_xa' => '20771', 'ma_tinh' => '49', 'ma_huyen' => '518', 'ten_xa' => 'Xã Tam Đại (Hồ Phú Ninh)', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
             ['ma_xa' => '20772', 'ma_tinh' => '49', 'ma_huyen' => '518', 'ten_xa' => 'Xã Tam An', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
             ['ma_xa' => '20773', 'ma_tinh' => '49', 'ma_huyen' => '518', 'ten_xa' => 'Xã Tam Đàn', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
+
+            // ========================================================
+            // III. TỈNH THỪA THIÊN HUẾ (MÃ TỈNH: 46)
+            // ========================================================
+            ['ma_xa' => '19801', 'ma_tinh' => '46', 'ma_huyen' => '474', 'ten_xa' => 'Phường Thuận Hòa (Đại Nội Huế)', 'loai_don_vi' => 'phuong', 'dang_hoat_dong' => 1],
+            ['ma_xa' => '19804', 'ma_tinh' => '46', 'ma_huyen' => '474', 'ten_xa' => 'Phường Hương Hồ (Chùa Thiên Mụ)', 'loai_don_vi' => 'phuong', 'dang_hoat_dong' => 1],
+            ['ma_xa' => '19807', 'ma_tinh' => '46', 'ma_huyen' => '474', 'ten_xa' => 'Xã Thủy Bằng (Lăng Khải Định)', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
+            ['ma_xa' => '19945', 'ma_tinh' => '46', 'ma_huyen' => '482', 'ten_xa' => 'Thị trấn Lăng Cô', 'loai_don_vi' => 'thi_tran', 'dang_hoat_dong' => 1],
+            ['ma_xa' => '19948', 'ma_tinh' => '46', 'ma_huyen' => '482', 'ten_xa' => 'Xã Lộc Trì (Vườn Quốc Gia Bạch Mã)', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
+            ['ma_xa' => '19951', 'ma_tinh' => '46', 'ma_huyen' => '482', 'ten_xa' => 'Xã Lộc Hòa (Hồ Truồi - Thiền viện Trúc Lâm)', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
+            ['ma_xa' => '19954', 'ma_tinh' => '46', 'ma_huyen' => '482', 'ten_xa' => 'Xã Lộc Vĩnh (Biển Cảnh Dương - Chân Mây)', 'loai_don_vi' => 'xa', 'dang_hoat_dong' => 1],
         ];
 
         foreach ($xaPhuongs as $item) {

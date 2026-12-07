@@ -309,6 +309,68 @@ class LichSuGiaoDichSeeder extends Seeder
             ],
         ];
 
+        // Bổ sung 43 giao dịch thanh toán VietQR/tiền mặt & hoàn tiền (GD28 - GD70) cho HD19 & HD31..HD70
+        $extraTxSpec = [
+            ['GD28', 'HD19', 'thanh_toan', 'banking',  2500000.00,  null,   1, 30],
+            ['GD29', 'HD19', 'hoan_tien',  'banking',  2000000.00,  'ND04', 1, 29],
+            ['GD30', 'HD31', 'thanh_toan', 'banking',  1600000.00,  null,   1, 16],
+            ['GD31', 'HD32', 'thanh_toan', 'banking',  1740000.00,  'ND11', 1, 13],
+            ['GD32', 'HD33', 'thanh_toan', 'banking',  3130000.00,  null,   1, 11],
+            ['GD33', 'HD34', 'thanh_toan', 'banking',  3600000.00,  'ND13', 1, 14],
+            ['GD34', 'HD35', 'thanh_toan', 'banking',  2690000.00,  null,   1, 10],
+            ['GD35', 'HD36', 'thanh_toan', 'tien_mat', 1280000.00,  'ND12', 1, 9],
+            ['GD36', 'HD37', 'thanh_toan', 'banking',  5170000.00,  'ND04', 1, 18],
+            ['GD37', 'HD38', 'thanh_toan', 'banking',  2860000.00,  null,   1, 12],
+            ['GD38', 'HD39', 'thanh_toan', 'banking',  1520000.00,  'ND15', 1, 8],
+            ['GD39', 'HD40', 'thanh_toan', 'banking',  2650000.00,  null,   1, 15],
+            ['GD40', 'HD41', 'thanh_toan', 'tien_mat', 1840000.00,  'ND12', 1, 7],
+            ['GD41', 'HD42', 'thanh_toan', 'banking',  1130000.00,  null,   1, 6],
+            ['GD42', 'HD43', 'thanh_toan', 'banking',  1680000.00,  null,   1, 5],
+            ['GD43', 'HD44', 'thanh_toan', 'banking',  4200000.00,  'ND87', 1, 17],
+            ['GD44', 'HD45', 'thanh_toan', 'banking',  8470000.00,  'ND04', 1, 20],
+            ['GD45', 'HD46', 'thanh_toan', 'banking',  8280000.00,  'ND04', 1, 22],
+            ['GD46', 'HD47', 'thanh_toan', 'tien_mat', 1380000.00,  'ND15', 1, 12],
+            ['GD47', 'HD48', 'thanh_toan', 'banking',  2100000.00,  null,   1, 8],
+            ['GD48', 'HD49', 'thanh_toan', 'banking',  3950000.00,  'ND13', 1, 14],
+            ['GD49', 'HD50', 'thanh_toan', 'banking',  1850000.00,  null,   1, 15],
+            ['GD50', 'HD51', 'thanh_toan', 'banking',  1740000.00,  null,   1, 9],
+            ['GD51', 'HD52', 'thanh_toan', 'banking',  2520000.00,  'ND11', 1, 13],
+            ['GD52', 'HD53', 'thanh_toan', 'tien_mat', 1040000.00,  'ND12', 1, 11],
+            ['GD53', 'HD54', 'thanh_toan', 'banking',  1450000.00,  null,   1, 13],
+            ['GD54', 'HD55', 'thanh_toan', 'banking',  2100000.00,  null,   1, 11],
+            ['GD55', 'HD56', 'thanh_toan', 'banking',  2420000.00,  null,   1, 3],
+            ['GD56', 'HD57', 'thanh_toan', 'banking',  1440000.00,  'ND11', 1, 2],
+            ['GD57', 'HD58', 'thanh_toan', 'banking',  2590000.00,  null,   1, 3],
+            ['GD58', 'HD59', 'thanh_toan', 'banking',  3050000.00,  'ND87', 1, 2],
+            ['GD59', 'HD60', 'thanh_toan', 'banking',  1764000.00,  null,   1, 2],
+            ['GD60', 'HD61', 'thanh_toan', 'banking',  3280000.00,  null,   1, 3],
+            ['GD61', 'HD62', 'thanh_toan', 'tien_mat', 1900000.00,  'ND16', 1, 2],
+            ['GD62', 'HD63', 'thanh_toan', 'banking',  5550000.00,  'ND04', 1, 4],
+            ['GD63', 'HD64', 'thanh_toan', 'banking',  5880000.00,  'ND87', 1, 3],
+            ['GD64', 'HD65', 'thanh_toan', 'banking',  11730000.00, 'ND04', 1, 4],
+            ['GD65', 'HD66', 'thanh_toan', 'banking',  2300000.00,  null,   1, 2],
+            ['GD66', 'HD67', 'thanh_toan', 'banking',  1950000.00,  null,   0, 1],
+            ['GD67', 'HD68', 'thanh_toan', 'tien_mat', 1700000.00,  null,   0, 1],
+            ['GD68', 'HD69', 'thanh_toan', 'banking',  1500000.00,  null,   1, 5],
+            ['GD69', 'HD69', 'hoan_tien',  'banking',  1500000.00,  'ND87', 1, 4],
+            ['GD70', 'HD70', 'thanh_toan', 'banking',  4600000.00,  null,   1, 2],
+        ];
+
+        foreach ($extraTxSpec as [$gdCode, $hdCode, $txType, $method, $amount, $confirmer, $txStatus, $daysAgo]) {
+            $txTime = now()->subDays($daysAgo)->subHours(2);
+            $records[] = [
+                'ma_giao_dich'   => $gdCode,
+                'ma_hoa_don'     => $hdCode,
+                'loai_giao_dich' => $txType,
+                'phuong_thuc'    => $method,
+                'so_tien'        => $amount,
+                'nguoi_xac_nhan' => $confirmer,
+                'trang_thai'     => $txStatus,
+                'created_at'     => $txTime,
+                'updated_at'     => $txTime,
+            ];
+        }
+
         DB::table('lich_su_giao_dichs')->upsert($records, ['ma_giao_dich']);
 
         // =========================================================================

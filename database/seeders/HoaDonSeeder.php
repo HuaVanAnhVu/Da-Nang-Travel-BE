@@ -283,6 +283,64 @@ class HoaDonSeeder extends Seeder
             ],
         ];
 
+        // Bổ sung 40 hóa đơn tường minh (HD31 - HD70) khớp 1-1 với DD31 - DD70
+        $extraInvoicesSpec = [
+            ['HD31', 'DD31', 1600000.00,  'da_thanh_toan',   16],
+            ['HD32', 'DD32', 1740000.00,  'da_thanh_toan',   13],
+            ['HD33', 'DD33', 3130000.00,  'da_thanh_toan',   11],
+            ['HD34', 'DD34', 3600000.00,  'da_thanh_toan',   14],
+            ['HD35', 'DD35', 2690000.00,  'da_thanh_toan',   10],
+            ['HD36', 'DD36', 1280000.00,  'da_thanh_toan',   9],
+            ['HD37', 'DD37', 5170000.00,  'da_thanh_toan',   18],
+            ['HD38', 'DD38', 2860000.00,  'da_thanh_toan',   12],
+            ['HD39', 'DD39', 1520000.00,  'da_thanh_toan',   8],
+            ['HD40', 'DD40', 2650000.00,  'da_thanh_toan',   15],
+            ['HD41', 'DD41', 1840000.00,  'da_thanh_toan',   7],
+            ['HD42', 'DD42', 1130000.00,  'da_thanh_toan',   6],
+            ['HD43', 'DD43', 1680000.00,  'da_thanh_toan',   5],
+            ['HD44', 'DD44', 4200000.00,  'da_thanh_toan',   17],
+            ['HD45', 'DD45', 8470000.00,  'da_thanh_toan',   20],
+            ['HD46', 'DD46', 8280000.00,  'da_thanh_toan',   22],
+            ['HD47', 'DD47', 1380000.00,  'da_thanh_toan',   12],
+            ['HD48', 'DD48', 2100000.00,  'da_thanh_toan',   8],
+            ['HD49', 'DD49', 3950000.00,  'da_thanh_toan',   14],
+            ['HD50', 'DD50', 1850000.00,  'da_thanh_toan',   15],
+            ['HD51', 'DD51', 1740000.00,  'da_thanh_toan',   9],
+            ['HD52', 'DD52', 2520000.00,  'da_thanh_toan',   13],
+            ['HD53', 'DD53', 1040000.00,  'da_thanh_toan',   11],
+            ['HD54', 'DD54', 1450000.00,  'da_thanh_toan',   13],
+            ['HD55', 'DD55', 2100000.00,  'da_thanh_toan',   11],
+            ['HD56', 'DD56', 2420000.00,  'da_thanh_toan',   3],
+            ['HD57', 'DD57', 1440000.00,  'da_thanh_toan',   2],
+            ['HD58', 'DD58', 2590000.00,  'da_thanh_toan',   3],
+            ['HD59', 'DD59', 3050000.00,  'da_thanh_toan',   2],
+            ['HD60', 'DD60', 1764000.00,  'da_thanh_toan',   2],
+            ['HD61', 'DD61', 3280000.00,  'da_thanh_toan',   3],
+            ['HD62', 'DD62', 1900000.00,  'da_thanh_toan',   2],
+            ['HD63', 'DD63', 5550000.00,  'da_thanh_toan',   4],
+            ['HD64', 'DD64', 5880000.00,  'da_thanh_toan',   3],
+            ['HD65', 'DD65', 11730000.00, 'da_thanh_toan',   4],
+            ['HD66', 'DD66', 2300000.00,  'da_thanh_toan',   2],
+            ['HD67', 'DD67', 1950000.00,  'chua_thanh_toan', 1],
+            ['HD68', 'DD68', 1700000.00,  'chua_thanh_toan', 1],
+            ['HD69', 'DD69', 1500000.00,  'hoan_tien',       5],
+            ['HD70', 'DD70', 4600000.00,  'da_thanh_toan',   2],
+        ];
+
+        foreach ($extraInvoicesSpec as [$hdCode, $ddCode, $tongTien, $status, $daysAgo]) {
+            $createdAt = $now->copy()->subDays($daysAgo)->subHours(3);
+            $paidAt = ($status === 'chua_thanh_toan') ? null : $createdAt->copy()->addMinutes(20);
+            $records[] = [
+                'ma_hoa_don'      => $hdCode,
+                'ma_dat_tour'     => $ddCode,
+                'tong_tien'       => $tongTien,
+                'trang_thai'      => $status,
+                'ngay_thanh_toan' => $paidAt,
+                'created_at'      => $createdAt,
+                'updated_at'      => $status === 'hoan_tien' ? $createdAt->copy()->addDay() : ($paidAt ?? $createdAt),
+            ];
+        }
+
         DB::table('hoa_dons')->upsert($records, ['ma_hoa_don']);
 
         // =========================================================================

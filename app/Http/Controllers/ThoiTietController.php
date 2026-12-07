@@ -2,100 +2,271 @@
 
 namespace App\Http\Controllers;
 
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use RuntimeException;
 use Throwable;
 
 class ThoiTietController extends Controller
 {
-    public function getData(): JsonResponse
+    private const CACHE_KEY_16D = 'thoi_tiet_da_nang_v2_16d';
+    private const FORECAST_DAYS = 16;
+
+    /**
+     * Lấy dữ liệu thời tiết Đà Nẵng (Open-Meteo 16 ngày + fallback an toàn).
+     */
+    public function fetchForecastPayload(bool $useCache = true): array
     {
         try {
-            $data = Cache::remember(
-                'thoi_tiet_da_nang_v1',
-                now()->addMinutes(20),
-                function () {
-                    $response = Http::withoutVerifying()
-                        ->timeout(8)
-                        ->retry(2, 200)
-                        ->get(
-                            'https://api.open-meteo.com/v1/forecast',
-                            [
-                                'latitude' => 16.0544,
-                                'longitude' => 108.2022,
-                                'current' => implode(',', [
-                                    'temperature_2m',
-                                    'relative_humidity_2m',
-                                    'apparent_temperature',
-                                    'precipitation',
-                                    'weather_code',
-                                    'wind_speed_10m',
-                                ]),
-                                'daily' => implode(',', [
-                                    'weather_code',
-                                    'temperature_2m_max',
-                                    'temperature_2m_min',
-                                    'precipitation_probability_max',
-                                ]),
-                                'timezone' => 'Asia/Ho_Chi_Minh',
-                                'forecast_days' => 7,
-                            ]
-                        );
+            $fetcher = function (): array {
+                $response = Http::withoutVerifying()
+                    ->timeout(8)
+                    ->retry(2, 200)
+                    ->get(
+                        'https://api.open-meteo.com/v1/forecast',
+                        [
+                            'latitude'      => 16.0544,
+                            'longitude'     => 108.2022,
+                            'current'       => implode(',', [
+                                'temperature_2m',
+                                'relative_humidity_2m',
+                                'apparent_temperature',
+                                'precipitation',
+                                'weather_code',
+                                'wind_speed_10m',
+                            ]),
+                            'daily'         => implode(',', [
+                                'weather_code',
+                                'temperature_2m_max',
+                                'temperature_2m_min',
+                                'precipitation_probability_max',
+                                'precipitation_sum',
+                                'wind_speed_10m_max',
+                                'uv_index_max',
+                            ]),
+                            'timezone'      => 'Asia/Ho_Chi_Minh',
+                            'forecast_days' => self::FORECAST_DAYS,
+                        ]
+                    );
 
-                    $response->throw();
+                $response->throw();
+                $json = $response->json();
 
-                    return $response->json();
+                if (!is_array($json) || empty($json['daily']['time']) || !is_array($json['daily']['time'])) {
+                    throw new RuntimeException('Open-Meteo response missing daily.time');
                 }
-            );
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Lấy dữ liệu thời tiết thành công.',
-                'data' => [
-                    'current' => $data['current'] ?? [],
-                    'daily' => $data['daily'] ?? [],
+                return $json;
+            };
+
+            $data = $useCache
+                ? Cache::remember(self::CACHE_KEY_16D, now()->addMinutes(20), $fetcher)
+                : $fetcher();
+
+            return [
+                'success'          => true,
+                'is_real_forecast' => true,
+                'message'          => 'Lấy dữ liệu thời tiết thành công.',
+                'data'             => [
+                    'current'  => $data['current'] ?? [],
+                    'daily'    => $data['daily'] ?? [],
                     'timezone' => $data['timezone'] ?? 'Asia/Ho_Chi_Minh',
                 ],
-            ]);
+            ];
         } catch (Throwable $e) {
             report($e);
 
-            // Dữ liệu dự phòng thông minh (Fallback) theo khí hậu Đà Nẵng
-            $dates = [];
-            $maxTemps = [29, 30, 29, 28, 29, 30, 29];
-            $minTemps = [24, 25, 24, 23, 24, 25, 24];
-            $codes = [1, 2, 1, 3, 2, 1, 2];
-            $rainProbs = [10, 15, 20, 35, 15, 10, 15];
-
-            for ($i = 0; $i < 7; $i++) {
-                $dates[] = date('Y-m-d', strtotime("+$i days"));
-            }
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Lấy dữ liệu thời tiết dự phòng.',
-                'data' => [
-                    'current' => [
-                        'temperature_2m' => 28,
-                        'relative_humidity_2m' => 78,
-                        'apparent_temperature' => 31,
-                        'precipitation' => 0,
-                        'weather_code' => 1,
-                        'wind_speed_10m' => 12,
-                    ],
-                    'daily' => [
-                        'time' => $dates,
-                        'weather_code' => $codes,
-                        'temperature_2m_max' => $maxTemps,
-                        'temperature_2m_min' => $minTemps,
-                        'precipitation_probability_max' => $rainProbs,
-                    ],
-                    'timezone' => 'Asia/Ho_Chi_Minh',
-                ],
-            ]);
+            return [
+                'success'          => true,
+                'is_real_forecast' => false,
+                'message'          => 'Lấy dữ liệu thời tiết dự phòng.',
+                'data'             => $this->buildFallbackPayload(),
+            ];
         }
+    }
+
+    public function getData(): JsonResponse
+    {
+        return response()->json($this->fetchForecastPayload());
+    }
+
+    /**
+     * Lấy bản đồ dự báo từng ngày cho khoảng [startDate..endDate].
+     * Chỉ những ngày thực sự nằm trong Open-Meteo `daily.time` (và API thành công) mới có `co_du_bao = true`.
+     */
+    public function layDuBaoTheoKhoangNgay(string $startDate, string $endDate): array
+    {
+        try {
+            $start = Carbon::parse($startDate, 'Asia/Ho_Chi_Minh')->startOfDay();
+            $end   = Carbon::parse($endDate, 'Asia/Ho_Chi_Minh')->startOfDay();
+        } catch (Throwable $e) {
+            $start = Carbon::now('Asia/Ho_Chi_Minh')->startOfDay();
+            $end   = $start->copy();
+        }
+
+        if ($end->lt($start)) {
+            [$start, $end] = [$end, $start];
+        }
+
+        // Giới hạn an toàn tối đa 31 ngày khi truy vấn trực tiếp
+        if ($start->diffInDays($end) > 30) {
+            $end = $start->copy()->addDays(30);
+        }
+
+        $payload        = $this->fetchForecastPayload();
+        $isRealForecast = (bool) ($payload['is_real_forecast'] ?? false);
+        $daily          = $payload['data']['daily'] ?? [];
+
+        $realByDate = [];
+        if ($isRealForecast && !empty($daily['time']) && is_array($daily['time'])) {
+            foreach ($daily['time'] as $idx => $dateStr) {
+                $realByDate[(string) $dateStr] = [
+                    'weather_code'                  => (int) ($daily['weather_code'][$idx] ?? 1),
+                    'temperature_2m_max'            => isset($daily['temperature_2m_max'][$idx]) ? (float) $daily['temperature_2m_max'][$idx] : null,
+                    'temperature_2m_min'            => isset($daily['temperature_2m_min'][$idx]) ? (float) $daily['temperature_2m_min'][$idx] : null,
+                    'precipitation_probability_max' => isset($daily['precipitation_probability_max'][$idx]) ? (int) $daily['precipitation_probability_max'][$idx] : 0,
+                    'precipitation_sum'             => isset($daily['precipitation_sum'][$idx]) ? (float) $daily['precipitation_sum'][$idx] : 0.0,
+                    'wind_speed_10m_max'            => isset($daily['wind_speed_10m_max'][$idx]) ? (float) $daily['wind_speed_10m_max'][$idx] : 0.0,
+                    'uv_index_max'                  => isset($daily['uv_index_max'][$idx]) ? (float) $daily['uv_index_max'][$idx] : 0.0,
+                ];
+            }
+        }
+
+        $result = [];
+        $cursor = $start->copy();
+        while ($cursor->lte($end)) {
+            $dStr = $cursor->format('Y-m-d');
+            if ($isRealForecast && isset($realByDate[$dStr])) {
+                $metrics = $realByDate[$dStr];
+                $classified = $this->phanLoaiThoiTietNgay($metrics);
+
+                $result[$dStr] = [
+                    'ngay'                          => $dStr,
+                    'co_du_bao'                     => true,
+                    'nguon'                         => 'Open-Meteo API v1',
+                    'weather_code'                  => $metrics['weather_code'],
+                    'temperature_2m_max'            => $metrics['temperature_2m_max'],
+                    'temperature_2m_min'            => $metrics['temperature_2m_min'],
+                    'precipitation_probability_max' => $metrics['precipitation_probability_max'],
+                    'precipitation_sum'             => $metrics['precipitation_sum'],
+                    'wind_speed_10m_max'            => $metrics['wind_speed_10m_max'],
+                    'uv_index_max'                  => $metrics['uv_index_max'],
+                    'loai_thoi_tiet'                => $classified['loai_thoi_tiet'],
+                    'trang_thai'                    => $classified['trang_thai'],
+                    'emoji'                         => $classified['emoji'],
+                ];
+            } else {
+                $result[$dStr] = [
+                    'ngay'                          => $dStr,
+                    'co_du_bao'                     => false,
+                    'nguon'                         => $isRealForecast ? 'Ngoài tầm dự báo 16 ngày' : 'API dự báo không khả dụng',
+                    'weather_code'                  => null,
+                    'temperature_2m_max'            => null,
+                    'temperature_2m_min'            => null,
+                    'precipitation_probability_max' => null,
+                    'precipitation_sum'             => null,
+                    'wind_speed_10m_max'            => null,
+                    'uv_index_max'                  => null,
+                    'loai_thoi_tiet'                => 'khong_co_du_bao',
+                    'trang_thai'                    => 'Chưa có dữ liệu dự báo thời tiết',
+                    'emoji'                         => '📅',
+                ];
+            }
+            $cursor->addDay();
+        }
+
+        return $result;
+    }
+
+    private function phanLoaiThoiTietNgay(array $metrics): array
+    {
+        $code      = (int) ($metrics['weather_code'] ?? 1);
+        $rainProb  = (int) ($metrics['precipitation_probability_max'] ?? 0);
+        $precipSum = (float) ($metrics['precipitation_sum'] ?? 0.0);
+        $tempMax   = (float) ($metrics['temperature_2m_max'] ?? 29.0);
+
+        if ($code >= 51 || $rainProb >= 45 || $precipSum >= 2.0) {
+            return [
+                'loai_thoi_tiet' => 'mua',
+                'trang_thai'     => $code >= 95 ? 'Mưa dông vùng biển' : 'Có mưa rào',
+                'emoji'          => $code >= 95 ? '⛈️' : '🌧️',
+            ];
+        }
+
+        if ($tempMax >= 34.0) {
+            return [
+                'loai_thoi_tiet' => 'nang_gat',
+                'trang_thai'     => 'Nắng gắt oi bức',
+                'emoji'          => '🔥',
+            ];
+        }
+
+        if ($code === 3 || in_array($code, [45, 48], true)) {
+            return [
+                'loai_thoi_tiet' => 'may',
+                'trang_thai'     => $code === 3 ? 'Nhiều mây, râm mát' : 'Sương mù nhẹ',
+                'emoji'          => $code === 3 ? '☁️' : '🌫️',
+            ];
+        }
+
+        return [
+            'loai_thoi_tiet' => 'nang',
+            'trang_thai'     => $code === 0 ? 'Trời quang, nắng đẹp' : 'Ít mây, nắng dịu',
+            'emoji'          => $code === 0 ? '☀️' : '🌤️',
+        ];
+    }
+
+    private function buildFallbackPayload(): array
+    {
+        $dates        = [];
+        $maxTemps     = [];
+        $minTemps     = [];
+        $codes        = [];
+        $rainProbs    = [];
+        $precipSums   = [];
+        $windSpeeds   = [];
+        $uvIndices    = [];
+
+        $baseMax   = [29, 30, 29, 28, 29, 30, 29];
+        $baseMin   = [24, 25, 24, 23, 24, 25, 24];
+        $baseCodes = [1, 2, 1, 3, 2, 1, 2];
+        $baseRain  = [10, 15, 20, 35, 15, 10, 15];
+
+        for ($i = 0; $i < self::FORECAST_DAYS; $i++) {
+            $dates[]      = Carbon::now('Asia/Ho_Chi_Minh')->addDays($i)->format('Y-m-d');
+            $maxTemps[]   = $baseMax[$i % 7];
+            $minTemps[]   = $baseMin[$i % 7];
+            $codes[]      = $baseCodes[$i % 7];
+            $rainProbs[]  = $baseRain[$i % 7];
+            $precipSums[] = 0.0;
+            $windSpeeds[] = 12.0;
+            $uvIndices[]  = 6.0;
+        }
+
+        return [
+            'current'  => [
+                'temperature_2m'       => 28,
+                'relative_humidity_2m' => 78,
+                'apparent_temperature' => 31,
+                'precipitation'        => 0,
+                'weather_code'         => 1,
+                'wind_speed_10m'       => 12,
+            ],
+            'daily'    => [
+                'time'                          => $dates,
+                'weather_code'                  => $codes,
+                'temperature_2m_max'            => $maxTemps,
+                'temperature_2m_min'            => $minTemps,
+                'precipitation_probability_max' => $rainProbs,
+                'precipitation_sum'             => $precipSums,
+                'wind_speed_10m_max'            => $windSpeeds,
+                'uv_index_max'                  => $uvIndices,
+            ],
+            'timezone' => 'Asia/Ho_Chi_Minh',
+        ];
     }
 
     /**

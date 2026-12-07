@@ -81,6 +81,7 @@ Route::prefix('thoi-tiet')->group(function () {
 Route::prefix('geoapify')->group(function () {
     Route::get('/goi-y', [TimKiemDiaDiemController::class, 'goiYDiaChi']);
 });
+Route::get('/dia-diem/goi-y-dia-chi', [TimKiemDiaDiemController::class, 'goiYDiaChi']);
 
 // ─── AI ASSISTANT API (Dành cho Lập Lịch Trình AI Travel Planner & Chatbot) ──────────
 Route::prefix('ai')->group(function () {
@@ -348,6 +349,7 @@ Route::prefix('doi-tac')->middleware('checkLogin')->group(function () {
         Route::post('/tu-choi',             [DoiTacDatTourController::class, 'tuChoiDatTour']);
         Route::post('/check-in',            [DoiTacDatTourController::class, 'checkInDatTour']);
         Route::post('/hoan-tien',           [DoiTacDatTourController::class, 'pheDuyetHoanTien']);
+        Route::post('/gui-lai-ve',          [DoiTacDatTourController::class, 'guiLaiVe']);
     });
 
     // 7. Khách Hàng CRM

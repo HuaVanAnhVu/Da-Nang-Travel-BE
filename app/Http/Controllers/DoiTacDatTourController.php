@@ -325,6 +325,54 @@ class DoiTacDatTourController extends Controller
         return $this->getDatTourData($request);
     }
 
+    private function findPartnerBooking(string $maDoiTac, string $rawId): ?DatTour
+    {
+        $cleanId = (string) preg_replace('/^(#|ETK-)+/i', '', trim($rawId));
+        if ($cleanId === '') {
+            return null;
+        }
+
+        return DatTour::where('ma_dat_tour', $cleanId)
+            ->whereHas('tour', function ($q) use ($maDoiTac) {
+                $q->where('ma_doi_tac', $maDoiTac);
+            })
+            ->first();
+    }
+
+    private function dispatchBookingMail(DatTour $order, string $subject, string $title, string $content, bool $includeOrderNumbers = false): void
+    {
+        if (!$order->ma_nguoi_dung) {
+            return;
+        }
+
+        $khach = NguoiDung::find($order->ma_nguoi_dung);
+        if (!$khach || empty($khach->email)) {
+            return;
+        }
+
+        $mailData = [
+            'tieu_de'     => $title,
+            'ho_va_ten'   => $khach->ho_va_ten ?? 'Quý khách',
+            'noi_dung'    => $content,
+            'ma_dat_tour' => $order->ma_dat_tour,
+        ];
+        if ($includeOrderNumbers) {
+            $mailData['so_nguoi']   = $order->so_nguoi;
+            $mailData['thanh_tien'] = $order->thanh_tien;
+        }
+
+        try {
+            sendMailJob::dispatchAfterResponse(
+                $khach->email,
+                $subject,
+                'mail.thong_bao_dat_tour',
+                $mailData
+            );
+        } catch (\Throwable $e) {
+            Log::warning('Gửi mail đặt tour lỗi: ' . $e->getMessage());
+        }
+    }
+
     public function xacNhanDatTour(XacNhanDatTourRequest $request): JsonResponse
     {
         $doiTac = $this->getActiveDoiTac($request);
@@ -332,74 +380,75 @@ class DoiTacDatTourController extends Controller
             return $this->unauthorizedPartnerResponse();
         }
 
-        $id = $request->ma_dat_tour ?? $request->id;
-        $order = DatTour::where('ma_dat_tour', $id)
-            ->whereHas('tour', function ($q) use ($doiTac) {
-                $q->where('ma_doi_tac', $doiTac->ma_doi_tac);
-            })
-            ->first();
+        try {
+            $rawId = (string) ($request->ma_dat_tour ?? $request->id ?? $request->ma_don ?? '');
+            $order = $this->findPartnerBooking($doiTac->ma_doi_tac, $rawId);
 
-        if (!$order) {
+            if (!$order) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền thao tác trên đơn này!',
+                ]);
+            }
+
+            $trangThaiCu = (string) ($order->trang_thai ?? 'cho_xac_nhan');
+
+            DB::transaction(function () use ($order, $doiTac, $trangThaiCu) {
+                $order->trang_thai     = 'da_xac_nhan';
+                $order->ngay_xu_ly     = now();
+                $order->nguoi_xu_ly_id = $doiTac->ma_nguoi_dai_dien ?? $order->nguoi_xu_ly_id;
+                $order->save();
+
+                \App\Models\HoaDon::updateOrCreate(
+                    ['ma_dat_tour' => $order->ma_dat_tour],
+                    [
+                        'tong_tien'       => $order->thanh_tien,
+                        'trang_thai'      => 'da_thanh_toan',
+                        'ngay_thanh_toan' => now(),
+                    ]
+                );
+
+                \App\Models\NhatKyNghiepVu::create([
+                    'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
+                    'ma_doi_tac'         => $doiTac->ma_doi_tac,
+                    'ma_dat_tour'        => $order->ma_dat_tour,
+                    'trang_thai_cu'      => $trangThaiCu,
+                    'trang_thai_moi'     => 'da_xac_nhan',
+                    'hanh_dong'          => 'xac_nhan',
+                    'ly_do'              => "Duyệt xuất vé điện tử QR E-ticket cho đơn #{$order->ma_dat_tour}",
+                ]);
+            });
+
+            if ($order->ma_nguoi_dung) {
+                $noiDungTb = "Đơn đặt tour #{$order->ma_dat_tour} của bạn đã được đối tác {$doiTac->ten_cong_ty} xác nhận và xuất vé điện tử.";
+                ThongBaoController::taoThongBao(
+                    $order->ma_nguoi_dung,
+                    "Đơn #{$order->ma_dat_tour} đã được xác nhận",
+                    $noiDungTb,
+                    'dat_tour',
+                    'khach_hang'
+                );
+                $this->dispatchBookingMail(
+                    $order,
+                    "[SmartTrip Đà Nẵng] Đơn #{$order->ma_dat_tour} đã được xác nhận",
+                    'ĐƠN ĐẶT TOUR ĐÃ ĐƯỢC XÁC NHẬN',
+                    $noiDungTb,
+                    true
+                );
+            }
+
+            return response()->json([
+                'status'  => 1,
+                'message' => "Đã xác nhận đơn đặt tour #{$order->ma_dat_tour} thành công! Vé điện tử đã gửi đến du khách.",
+                'data'    => $order,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Lỗi xác nhận đặt tour: ' . $e->getMessage());
             return response()->json([
                 'status'  => 0,
-                'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền thao tác trên đơn này!',
+                'message' => 'Không thể xác nhận đơn đặt tour lúc này: ' . $e->getMessage(),
             ]);
         }
-
-        $order->trang_thai = 'da_xac_nhan';
-        $order->ngay_xu_ly = now();
-        $order->save();
-
-        \App\Models\HoaDon::where('ma_dat_tour', $order->ma_dat_tour)
-            ->update(['trang_thai' => 'da_thanh_toan', 'ngay_thanh_toan' => now()]);
-
-        // Ghi log nhật ký nghiệp vụ
-        \App\Models\NhatKyNghiepVu::create([
-            'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
-            'ma_doi_tac'         => $doiTac->ma_doi_tac,
-            'ma_dat_tour'        => $order->ma_dat_tour,
-            'trang_thai_cu'      => 'cho_xac_nhan',
-            'trang_thai_moi'     => 'da_xac_nhan',
-            'hanh_dong'          => 'xac_nhan',
-            'ly_do'              => "Duyệt xuất vé điện tử QR E-ticket cho đơn #{$order->ma_dat_tour}",
-        ]);
-
-        if ($order->ma_nguoi_dung) {
-            $noiDungTb = "Đơn đặt tour #{$order->ma_dat_tour} của bạn đã được đối tác {$doiTac->ten_cong_ty} xác nhận và xuất vé điện tử.";
-            ThongBaoController::taoThongBao(
-                $order->ma_nguoi_dung,
-                "Đơn #{$order->ma_dat_tour} đã được xác nhận",
-                $noiDungTb,
-                'dat_tour',
-                'khach_hang'
-            );
-            $khach = NguoiDung::find($order->ma_nguoi_dung);
-            if ($khach && !empty($khach->email)) {
-                try {
-                    sendMailJob::dispatch(
-                        $khach->email,
-                        "[SmartTrip Đà Nẵng] Đơn #{$order->ma_dat_tour} đã được xác nhận",
-                        'mail.thong_bao_dat_tour',
-                        [
-                            'tieu_de'     => 'ĐƠN ĐẶT TOUR ĐÃ ĐƯỢC XÁC NHẬN',
-                            'ho_va_ten'   => $khach->ho_va_ten ?? 'Quý khách',
-                            'noi_dung'    => $noiDungTb,
-                            'ma_dat_tour' => $order->ma_dat_tour,
-                            'so_nguoi'    => $order->so_nguoi,
-                            'thanh_tien'  => $order->thanh_tien,
-                        ]
-                    );
-                } catch (\Throwable $e) {
-                    Log::warning('Mail xác nhận đơn lỗi: ' . $e->getMessage());
-                }
-            }
-        }
-
-        return response()->json([
-            'status'  => 1,
-            'message' => "Đã xác nhận đơn đặt tour #{$order->ma_dat_tour} thành công! Vé điện tử đã gửi đến du khách.",
-            'data'    => $order,
-        ]);
     }
 
     public function xacNhan(XacNhanDatTourRequest $request): JsonResponse
@@ -414,74 +463,73 @@ class DoiTacDatTourController extends Controller
             return $this->unauthorizedPartnerResponse();
         }
 
-        $id = $request->ma_dat_tour ?? $request->id;
-        $order = DatTour::where('ma_dat_tour', $id)
-            ->whereHas('tour', function ($q) use ($doiTac) {
-                $q->where('ma_doi_tac', $doiTac->ma_doi_tac);
-            })
-            ->first();
+        try {
+            $rawId = (string) ($request->ma_dat_tour ?? $request->id ?? $request->ma_don ?? '');
+            $order = $this->findPartnerBooking($doiTac->ma_doi_tac, $rawId);
 
-        if (!$order) {
+            if (!$order) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền thao tác trên đơn này!',
+                ]);
+            }
+
+            $trangThaiCu = (string) ($order->trang_thai ?? 'cho_xac_nhan');
+            $lyDo        = $request->ly_do ?: 'Đối tác không bố trí được dịch vụ vào ngày này.';
+
+            DB::transaction(function () use ($order, $doiTac, $trangThaiCu, $lyDo) {
+                $order->trang_thai     = 'da_huy';
+                $order->ly_do_tu_choi  = $lyDo;
+                $order->ly_do_huy      = $lyDo;
+                $order->ngay_huy       = now();
+                $order->nguoi_xu_ly_id = $doiTac->ma_nguoi_dai_dien ?? $order->nguoi_xu_ly_id;
+                $order->ngay_xu_ly     = now();
+                $order->save();
+
+                \App\Models\HoaDon::where('ma_dat_tour', $order->ma_dat_tour)
+                    ->update(['trang_thai' => 'huy']);
+
+                \App\Models\NhatKyNghiepVu::create([
+                    'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
+                    'ma_doi_tac'         => $doiTac->ma_doi_tac,
+                    'ma_dat_tour'        => $order->ma_dat_tour,
+                    'trang_thai_cu'      => $trangThaiCu,
+                    'trang_thai_moi'     => 'da_huy',
+                    'hanh_dong'          => 'tu_choi',
+                    'ly_do'              => "Từ chối đơn #{$order->ma_dat_tour}: {$lyDo}",
+                ]);
+            });
+
+            if ($order->ma_nguoi_dung) {
+                $noiDungTb = "Đơn đặt tour #{$order->ma_dat_tour} đã bị từ chối bởi đối tác. Lý do: {$lyDo}";
+                ThongBaoController::taoThongBao(
+                    $order->ma_nguoi_dung,
+                    "Đơn #{$order->ma_dat_tour} bị từ chối",
+                    $noiDungTb,
+                    'dat_tour',
+                    'khach_hang'
+                );
+                $this->dispatchBookingMail(
+                    $order,
+                    "[SmartTrip Đà Nẵng] Thông báo từ chối đơn #{$order->ma_dat_tour}",
+                    'THÔNG BÁO TỪ CHỐI ĐƠN ĐẶT TOUR',
+                    $noiDungTb,
+                    false
+                );
+            }
+
+            return response()->json([
+                'status'  => 1,
+                'message' => "Đã từ chối đơn đặt tour #{$order->ma_dat_tour}!",
+                'data'    => $order,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Lỗi từ chối đặt tour: ' . $e->getMessage());
             return response()->json([
                 'status'  => 0,
-                'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền thao tác trên đơn này!',
+                'message' => 'Không thể từ chối đơn đặt tour lúc này: ' . $e->getMessage(),
             ]);
         }
-
-        $order->trang_thai = 'da_huy';
-        $order->ly_do_tu_choi = $request->ly_do ?: 'Đối tác không bố trí được dịch vụ vào ngày này.';
-        $order->ly_do_huy = $order->ly_do_tu_choi;
-        $order->ngay_huy = now();
-        $order->save();
-
-        \App\Models\HoaDon::where('ma_dat_tour', $order->ma_dat_tour)
-            ->update(['trang_thai' => 'huy']);
-
-        // Ghi log nhật ký nghiệp vụ
-        \App\Models\NhatKyNghiepVu::create([
-            'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
-            'ma_doi_tac'         => $doiTac->ma_doi_tac,
-            'ma_dat_tour'        => $order->ma_dat_tour,
-            'trang_thai_cu'      => 'cho_xac_nhan',
-            'trang_thai_moi'     => 'da_huy',
-            'hanh_dong'          => 'tu_choi',
-            'ly_do'              => "Từ chối đơn #{$order->ma_dat_tour}: {$order->ly_do_tu_choi}",
-        ]);
-
-        if ($order->ma_nguoi_dung) {
-            $noiDungTb = "Đơn đặt tour #{$order->ma_dat_tour} đã bị từ chối bởi đối tác. Lý do: {$order->ly_do_tu_choi}";
-            ThongBaoController::taoThongBao(
-                $order->ma_nguoi_dung,
-                "Đơn #{$order->ma_dat_tour} bị từ chối",
-                $noiDungTb,
-                'dat_tour',
-                'khach_hang'
-            );
-            $khach = NguoiDung::find($order->ma_nguoi_dung);
-            if ($khach && !empty($khach->email)) {
-                try {
-                    sendMailJob::dispatch(
-                        $khach->email,
-                        "[SmartTrip Đà Nẵng] Thông báo từ chối đơn #{$order->ma_dat_tour}",
-                        'mail.thong_bao_dat_tour',
-                        [
-                            'tieu_de'     => 'THÔNG BÁO TỪ CHỐI ĐƠN ĐẶT TOUR',
-                            'ho_va_ten'   => $khach->ho_va_ten ?? 'Quý khách',
-                            'noi_dung'    => $noiDungTb,
-                            'ma_dat_tour' => $order->ma_dat_tour,
-                        ]
-                    );
-                } catch (\Throwable $e) {
-                    Log::warning('Mail từ chối đơn lỗi: ' . $e->getMessage());
-                }
-            }
-        }
-
-        return response()->json([
-            'status'  => 1,
-            'message' => "Đã từ chối đơn đặt tour #{$order->ma_dat_tour}!",
-            'data'    => $order,
-        ]);
     }
 
     public function tuChoi(TuChoiDatTourRequest $request): JsonResponse
@@ -496,40 +544,48 @@ class DoiTacDatTourController extends Controller
             return $this->unauthorizedPartnerResponse();
         }
 
-        $code = trim($request->code ?? $request->ma_ve ?? $request->ma_dat_tour ?? $request->ma_don_hang ?? '');
-        $order = DatTour::where('ma_dat_tour', $code)
-            ->whereHas('tour', function ($q) use ($doiTac) {
-                $q->where('ma_doi_tac', $doiTac->ma_doi_tac);
-            })
-            ->first();
+        try {
+            $code  = (string) ($request->code ?? $request->ma_ve ?? $request->ma_dat_tour ?? $request->ma_don_hang ?? '');
+            $order = $this->findPartnerBooking($doiTac->ma_doi_tac, $code);
 
-        if (!$order) {
+            if (!$order) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Mã vé / QR Code không hợp lệ hoặc bạn không có quyền thao tác trên đơn này!',
+                ]);
+            }
+
+            $trangThaiCu = (string) ($order->trang_thai ?? 'da_xac_nhan');
+
+            DB::transaction(function () use ($order, $doiTac, $trangThaiCu) {
+                $order->trang_thai     = 'hoan_thanh';
+                $order->ngay_xu_ly     = now();
+                $order->nguoi_xu_ly_id = $doiTac->ma_nguoi_dai_dien ?? $order->nguoi_xu_ly_id;
+                $order->save();
+
+                \App\Models\NhatKyNghiepVu::create([
+                    'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
+                    'ma_doi_tac'         => $doiTac->ma_doi_tac,
+                    'ma_dat_tour'        => $order->ma_dat_tour,
+                    'trang_thai_cu'      => $trangThaiCu,
+                    'trang_thai_moi'     => 'hoan_thanh',
+                    'hanh_dong'          => 'check_in',
+                    'ly_do'              => "Quét QR Check-in hoàn tất đón khách đơn #{$order->ma_dat_tour}",
+                ]);
+            });
+
+            return response()->json([
+                'status'  => 1,
+                'message' => "Quét QR Check-in thành công cho vé #{$order->ma_dat_tour}! Khách đã lên xe.",
+                'data'    => $order,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Lỗi check-in đặt tour: ' . $e->getMessage());
             return response()->json([
                 'status'  => 0,
-                'message' => 'Mã vé / QR Code không hợp lệ hoặc bạn không có quyền thao tác trên đơn này!',
+                'message' => 'Không thể check-in vé lúc này: ' . $e->getMessage(),
             ]);
         }
-
-        $order->trang_thai = 'hoan_thanh';
-        $order->ngay_xu_ly = now();
-        $order->save();
-
-        // Ghi log nhật ký nghiệp vụ
-        \App\Models\NhatKyNghiepVu::create([
-            'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
-            'ma_doi_tac'         => $doiTac->ma_doi_tac,
-            'ma_dat_tour'        => $order->ma_dat_tour,
-            'trang_thai_cu'      => 'da_xac_nhan',
-            'trang_thai_moi'     => 'hoan_thanh',
-            'hanh_dong'          => 'check_in',
-            'ly_do'              => "Quét QR Check-in hoàn tất đón khách đơn #{$order->ma_dat_tour}",
-        ]);
-
-        return response()->json([
-            'status'  => 1,
-            'message' => "Quét QR Check-in thành công cho vé #{$order->ma_dat_tour}! Khách đã lên xe.",
-            'data'    => $order,
-        ]);
     }
 
     public function checkIn(CheckInDatTourRequest $request): JsonResponse
@@ -544,55 +600,114 @@ class DoiTacDatTourController extends Controller
             return $this->unauthorizedPartnerResponse();
         }
 
-        $id = $request->ma_dat_tour ?? $request->id;
-        $order = DatTour::where('ma_dat_tour', $id)
-            ->whereHas('tour', function ($q) use ($doiTac) {
-                $q->where('ma_doi_tac', $doiTac->ma_doi_tac);
-            })
-            ->first();
+        try {
+            $rawId = (string) ($request->ma_dat_tour ?? $request->id ?? $request->ma_don ?? '');
+            $order = $this->findPartnerBooking($doiTac->ma_doi_tac, $rawId);
 
-        if (!$order) {
+            if (!$order) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền thao tác!',
+                ]);
+            }
+
+            $trangThaiCu = (string) ($order->trang_thai ?? 'yeu_cau_huy');
+
+            DB::transaction(function () use ($order, $doiTac, $trangThaiCu) {
+                $order->trang_thai       = 'da_huy';
+                $order->ngay_huy         = now();
+                $order->so_tien_hoan_lai = $order->thanh_tien;
+                $order->ti_le_hoan_chot  = 100;
+                $order->nguoi_xu_ly_id   = $doiTac->ma_nguoi_dai_dien ?? $order->nguoi_xu_ly_id;
+                $order->ngay_xu_ly       = now();
+                $order->save();
+
+                \App\Models\HoaDon::where('ma_dat_tour', $order->ma_dat_tour)
+                    ->update(['trang_thai' => 'hoan_tien']);
+
+                \App\Models\NhatKyNghiepVu::create([
+                    'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
+                    'ma_doi_tac'         => $doiTac->ma_doi_tac,
+                    'ma_dat_tour'        => $order->ma_dat_tour,
+                    'trang_thai_cu'      => $trangThaiCu,
+                    'trang_thai_moi'     => 'da_huy',
+                    'hanh_dong'          => 'hoan_tien',
+                    'ly_do'              => "Phê duyệt hoàn 100% tiền đơn #{$order->ma_dat_tour}",
+                ]);
+            });
+
+            if ($order->ma_nguoi_dung) {
+                $noiDungTb = "Yêu cầu hủy & hoàn tiền cho đơn #{$order->ma_dat_tour} đã được đối tác phê duyệt (hoàn " . number_format((float) $order->so_tien_hoan_lai, 0, ',', '.') . " đ).";
+                ThongBaoController::taoThongBao(
+                    $order->ma_nguoi_dung,
+                    "Đã hoàn tiền đơn #{$order->ma_dat_tour}",
+                    $noiDungTb,
+                    'dat_tour',
+                    'khach_hang'
+                );
+            }
+
+            return response()->json([
+                'status'  => 1,
+                'message' => "Đã phê duyệt hoàn tiền thành công cho đơn #{$order->ma_dat_tour}!",
+                'data'    => $order,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Lỗi phê duyệt hoàn tiền: ' . $e->getMessage());
             return response()->json([
                 'status'  => 0,
-                'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền thao tác!',
+                'message' => 'Không thể phê duyệt hoàn tiền lúc này: ' . $e->getMessage(),
             ]);
         }
+    }
 
-        $order->trang_thai = 'da_huy';
-        $order->ngay_huy = now();
-        $order->so_tien_hoan_lai = $order->thanh_tien;
-        $order->ti_le_hoan_chot = 100;
-        $order->save();
-
-        \App\Models\HoaDon::where('ma_dat_tour', $order->ma_dat_tour)
-            ->update(['trang_thai' => 'hoan_tien']);
-
-        // Ghi log nhật ký nghiệp vụ
-        \App\Models\NhatKyNghiepVu::create([
-            'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
-            'ma_doi_tac'         => $doiTac->ma_doi_tac,
-            'ma_dat_tour'        => $order->ma_dat_tour,
-            'trang_thai_cu'      => 'yeu_cau_huy',
-            'trang_thai_moi'     => 'da_huy',
-            'hanh_dong'          => 'hoan_tien',
-            'ly_do'              => "Phê duyệt hoàn 100% tiền đơn #{$order->ma_dat_tour}",
-        ]);
-
-        if ($order->ma_nguoi_dung) {
-            $noiDungTb = "Yêu cầu hủy & hoàn tiền cho đơn #{$order->ma_dat_tour} đã được đối tác phê duyệt (hoàn " . number_format((float)$order->so_tien_hoan_lai, 0, ',', '.') . " đ).";
-            ThongBaoController::taoThongBao(
-                $order->ma_nguoi_dung,
-                "Đã hoàn tiền đơn #{$order->ma_dat_tour}",
-                $noiDungTb,
-                'dat_tour',
-                'khach_hang'
-            );
+    public function guiLaiVe(Request $request): JsonResponse
+    {
+        $doiTac = $this->getActiveDoiTac($request);
+        if (!$doiTac) {
+            return $this->unauthorizedPartnerResponse();
         }
 
-        return response()->json([
-            'status'  => 1,
-            'message' => "Đã phê duyệt hoàn tiền thành công cho đơn #{$order->ma_dat_tour}!",
-            'data'    => $order,
-        ]);
+        try {
+            $rawId = (string) ($request->ma_dat_tour ?? $request->id ?? $request->ma_don ?? $request->code ?? $request->ma_ve ?? '');
+            $order = $this->findPartnerBooking($doiTac->ma_doi_tac, $rawId);
+
+            if (!$order) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Không tìm thấy đơn đặt tour hoặc bạn không có quyền gửi lại vé cho đơn này!',
+                ]);
+            }
+
+            $noiDungTb = "Vé điện tử E-ticket cho đơn đặt tour #{$order->ma_dat_tour} đã được đối tác {$doiTac->ten_cong_ty} gửi lại đến bạn.";
+            if ($order->ma_nguoi_dung) {
+                ThongBaoController::taoThongBao(
+                    $order->ma_nguoi_dung,
+                    "Gửi lại vé điện tử đơn #{$order->ma_dat_tour}",
+                    $noiDungTb,
+                    'dat_tour',
+                    'khach_hang'
+                );
+            }
+            $this->dispatchBookingMail(
+                $order,
+                "[SmartTrip Đà Nẵng] Gửi lại vé điện tử E-ticket #{$order->ma_dat_tour}",
+                'VÉ ĐIỆN TỬ E-TICKET ĐẶT TOUR',
+                $noiDungTb,
+                true
+            );
+
+            return response()->json([
+                'status'  => 1,
+                'message' => "Đã gửi lại vé điện tử cho đơn #{$order->ma_dat_tour} thành công!",
+                'data'    => $order,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Lỗi gửi lại vé: ' . $e->getMessage());
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Không thể gửi lại vé lúc này: ' . $e->getMessage(),
+            ]);
+        }
     }
 }

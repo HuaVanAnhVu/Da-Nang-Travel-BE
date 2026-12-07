@@ -24,4 +24,13 @@ class TuyenDiemTour extends Model
         'thu_tu',
     ];
 
+    public function tour()
+    {
+        return $this->belongsTo(TourDuLich::class, 'ma_tour', 'ma_tour');
+    }
+
+    public function diaDiem()
+    {
+        return $this->belongsTo(DiaDiem::class, 'ma_dia_diem', 'ma_dia_diem');
+    }
 }

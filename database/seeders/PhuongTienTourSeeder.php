@@ -415,6 +415,208 @@ class PhuongTienTourSeeder extends Seeder
                 'trang_thai'      => 'hoat_dong',
                 'ghi_chu'         => 'Xe đón khách các khách sạn Đà Nẵng đưa đến Bến tàu du lịch Tiên Sa & Cửa Đại'
             ],
+
+            // ==========================================
+            // ĐỘI XE MỞ RỘNG PHỤC VỤ TUYẾN HỘI AN - MỸ SƠN - ĐÔNG GIANG - LĂNG CÔ (TOUR29..TOUR46)
+            // ==========================================
+            [
+                'ma_phuong_tien'  => '43B-096.45',
+                'ten_phuong_tien' => 'Thaco Bluesky TB120S 34 chỗ Đông Giang Mountain',
+                'loai_xe'         => '34 chỗ',
+                'so_cho_ngoi'     => 34,
+                'tai_xe_ten'      => 'Trần Quốc Khánh',
+                'tai_xe_sdt'      => '0905.612.884',
+                'ma_doi_tac'      => 'DT01',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Động cơ leo đèo chuyên dụng phục vụ tuyến Cổng Trời Đông Giang & Hòa Phú Thành'
+            ],
+            [
+                'ma_phuong_tien'  => '92B-028.19',
+                'ten_phuong_tien' => 'Hyundai Solati Limousine 12 chỗ Phố Hội',
+                'loai_xe'         => '12 chỗ VIP',
+                'so_cho_ngoi'     => 12,
+                'tai_xe_ten'      => 'Nguyễn Thành Nhân',
+                'tai_xe_sdt'      => '0935.724.118',
+                'ma_doi_tac'      => 'DT01',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Chuyên phục vụ tuyến liên tuyến Đà Nẵng - Mỹ Sơn - Hội An - Cù Lao Chàm 2N1Đ'
+            ],
+            [
+                'ma_phuong_tien'  => '92B-031.66',
+                'ten_phuong_tien' => 'Thaco Evergreen 29 chỗ Làng Nghề Hội An',
+                'loai_xe'         => '29 chỗ',
+                'so_cho_ngoi'     => 29,
+                'tai_xe_ten'      => 'Lê Minh Tuấn',
+                'tai_xe_sdt'      => '0914.815.229',
+                'ma_doi_tac'      => 'DT02',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Phục vụ tour Tam Làng Nghề Thanh Hà - Trà Quế - Kim Bồng và Thiền Viện Bạch Mã'
+            ],
+            [
+                'ma_phuong_tien'  => '51F-412.09',
+                'ten_phuong_tien' => 'Hyundai Universe Luxury 45 chỗ Con Đường Di Sản',
+                'loai_xe'         => '45 chỗ',
+                'so_cho_ngoi'     => 45,
+                'tai_xe_ten'      => 'Võ Hoàng Hải',
+                'tai_xe_sdt'      => '0908.932.771',
+                'ma_doi_tac'      => 'DT02',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Xe đường dài cao cấp chuyên chạy tour liên tuyến Đà Nẵng - Bà Nà - Hội An - Mỹ Sơn 3N2Đ'
+            ],
+            [
+                'ma_phuong_tien'  => '92F-008.88',
+                'ten_phuong_tien' => 'Thaco Mobihome 45 chỗ VinWonders & Heritage Express',
+                'loai_xe'         => '45 chỗ',
+                'so_cho_ngoi'     => 45,
+                'tai_xe_ten'      => 'Phan Đình Khôi',
+                'tai_xe_sdt'      => '0905.339.442',
+                'ma_doi_tac'      => 'DT03',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Đưa đón đoàn khách tham quan VinWonders Nam Hội An & Đại hành trình di sản 4N3Đ'
+            ],
+            [
+                'ma_phuong_tien'  => '43B-099.18',
+                'ten_phuong_tien' => 'Hyundai Solati 16 chỗ Heritage Shuttle',
+                'loai_xe'         => '16 chỗ',
+                'so_cho_ngoi'     => 16,
+                'tai_xe_ten'      => 'Đặng Văn Hào',
+                'tai_xe_sdt'      => '0935.448.112',
+                'ma_doi_tac'      => 'DT03',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Xe đón tiễn gia đình tham quan Bà Nà Hills - Nam Hội An - Bạch Mã'
+            ],
+            [
+                'ma_phuong_tien'  => '92E-006.79',
+                'ten_phuong_tien' => 'DCar Limousine 10 chỗ An Bàng Beach Club',
+                'loai_xe'         => '10 chỗ VIP',
+                'so_cho_ngoi'     => 10,
+                'tai_xe_ten'      => 'Hồ Quốc Việt',
+                'tai_xe_sdt'      => '0905.718.663',
+                'ma_doi_tac'      => 'DT04',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Chuyên tuyến nghỉ dưỡng Biển An Bàng - Cửa Đại - Thưởng trà Phố cổ Hội An'
+            ],
+            [
+                'ma_phuong_tien'  => 'QNa-0568',
+                'ten_phuong_tien' => 'Thuyền Gỗ Du Ngoạn Sông Thu Bồn & Sông Hoài',
+                'loai_xe'         => 'Thuyền gỗ 28 chỗ',
+                'so_cho_ngoi'     => 28,
+                'tai_xe_ten'      => 'Nguyễn Văn Mười (Thuyền trưởng)',
+                'tai_xe_sdt'      => '0914.552.881',
+                'ma_doi_tac'      => 'DT05',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Thuyền gỗ truyền thống xứ Quảng chạy tuyến Mỹ Sơn - Thanh Hà - Bến Bạch Đằng Hội An'
+            ],
+            [
+                'ma_phuong_tien'  => '92B-041.25',
+                'ten_phuong_tien' => 'Thaco Meadow 29 chỗ Champa Mỹ Sơn',
+                'loai_xe'         => '29 chỗ',
+                'so_cho_ngoi'     => 29,
+                'tai_xe_ten'      => 'Trương Minh Quang',
+                'tai_xe_sdt'      => '0905.829.334',
+                'ma_doi_tac'      => 'DT05',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Phục vụ chuyên tuyến Thánh Địa Mỹ Sơn, Làng cổ Lộc Yên và Đảo Ký Ức Hội An'
+            ],
+            [
+                'ma_phuong_tien'  => '92E-011.02',
+                'ten_phuong_tien' => 'Xe Điện Trung Chuyển Khu Di Sản Faifo 14 chỗ',
+                'loai_xe'         => 'Xe điện 14 chỗ',
+                'so_cho_ngoi'     => 14,
+                'tai_xe_ten'      => 'Phạm Hữu Phúc',
+                'tai_xe_sdt'      => '0935.910.445',
+                'ma_doi_tac'      => 'DT05',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Xe điện xanh đưa khách từ bãi đỗ vào khu phố cổ Hội An & Công viên Ấn Tượng'
+            ],
+            [
+                'ma_phuong_tien'  => 'CN-92-18',
+                'ten_phuong_tien' => 'Cano Cao Tốc SB Cù Lao Chàm Star 36 Chỗ',
+                'loai_xe'         => 'Cano 36 chỗ',
+                'so_cho_ngoi'     => 36,
+                'tai_xe_ten'      => 'Huỳnh Văn Hải (Thuyền trưởng)',
+                'tai_xe_sdt'      => '0905.667.992',
+                'ma_doi_tac'      => 'DT06',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Cano composite chuẩn đăng kiểm VR-SB chạy tuyến Cửa Đại - Bãi Làng - Hòn Dài'
+            ],
+            [
+                'ma_phuong_tien'  => '75B-019.84',
+                'ten_phuong_tien' => 'Ford Transit 16 chỗ Chuyên Dụng Leo Đỉnh Bạch Mã',
+                'loai_xe'         => '16 chỗ leo núi',
+                'so_cho_ngoi'     => 16,
+                'tai_xe_ten'      => 'Lê Quang Vinh',
+                'tai_xe_sdt'      => '0913.778.225',
+                'ma_doi_tac'      => 'DT06',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Xe được cấp phép lưu hành đường đèo dốc 19km lên Hải Vọng Đài VQG Bạch Mã'
+            ],
+            [
+                'ma_phuong_tien'  => '92B-053.77',
+                'ten_phuong_tien' => 'Thaco Garden 29 chỗ Phú Ninh - Tam Thanh',
+                'loai_xe'         => '29 chỗ',
+                'so_cho_ngoi'     => 29,
+                'tai_xe_ten'      => 'Ngô Văn Tín',
+                'tai_xe_sdt'      => '0934.882.310',
+                'ma_doi_tac'      => 'DT06',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Chuyên tuyến Nam Quảng Nam: Tượng đài Mẹ Thứ - Tam Thanh - Hồ Phú Ninh'
+            ],
+            [
+                'ma_phuong_tien'  => 'CN-92-22',
+                'ten_phuong_tien' => 'Cano Du Lịch Biển Đảo Bãi Chồng 28 Chỗ',
+                'loai_xe'         => 'Cano 28 chỗ',
+                'so_cho_ngoi'     => 28,
+                'tai_xe_ten'      => 'Bùi Thanh Tùng (Thuyền trưởng)',
+                'tai_xe_sdt'      => '0905.443.219',
+                'ma_doi_tac'      => 'DT07',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Phục vụ tour cắm trại đêm và câu mực đảo Cù Lao Chàm 2N1Đ'
+            ],
+            [
+                'ma_phuong_tien'  => '43B-102.68',
+                'ten_phuong_tien' => 'Hyundai Solati Limousine 12 chỗ Phú Ninh Retreat',
+                'loai_xe'         => '12 chỗ VIP',
+                'so_cho_ngoi'     => 12,
+                'tai_xe_ten'      => 'Đỗ Minh Hoàng',
+                'tai_xe_sdt'      => '0914.665.901',
+                'ma_doi_tac'      => 'DT08',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Phục vụ khách nghỉ dưỡng khoáng nóng Hồ Phú Ninh & Làng cổ Lộc Yên'
+            ],
+            [
+                'ma_phuong_tien'  => '75H-004.55',
+                'ten_phuong_tien' => 'Đò Du Lịch Sinh Thái Lòng Hồ Truồi 24 Chỗ',
+                'loai_xe'         => 'Thuyền hồ 24 chỗ',
+                'so_cho_ngoi'     => 24,
+                'tai_xe_ten'      => 'Trần Văn Hòa (Lái đò)',
+                'tai_xe_sdt'      => '0935.229.840',
+                'ma_doi_tac'      => 'DT02',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Đò máy có mái che và áo phao đưa khách sang Thiền Viện Trúc Lâm Bạch Mã'
+            ],
+            [
+                'ma_phuong_tien'  => '43E-025.79',
+                'ten_phuong_tien' => 'DCar Solati Hạng Thượng Đỉnh 9 chỗ VIP',
+                'loai_xe'         => '9 chỗ VIP',
+                'so_cho_ngoi'     => 9,
+                'tai_xe_ten'      => 'Mai Xuân Trường',
+                'tai_xe_sdt'      => '0905.991.234',
+                'ma_doi_tac'      => 'DT05',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Phục vụ đoàn khách VIP riêng tham quan Hội An - Mỹ Sơn - Huế'
+            ],
+            [
+                'ma_phuong_tien'  => '92H-009.12',
+                'ten_phuong_tien' => 'Tàu Du Lịch Lòng Hồ Phú Ninh Green Eco 30 Chỗ',
+                'loai_xe'         => 'Tàu hồ 30 chỗ',
+                'so_cho_ngoi'     => 30,
+                'tai_xe_ten'      => 'Nguyễn Đình Sơn (Thuyền trưởng)',
+                'tai_xe_sdt'      => '0918.774.560',
+                'ma_doi_tac'      => 'DT08',
+                'trang_thai'      => 'hoat_dong',
+                'ghi_chu'         => 'Tàu tham quan Đảo Khỉ, Đảo Rùa và suối khoáng nóng tại Hồ Phú Ninh'
+            ],
         ];
 
         // 1. Lưu hoặc cập nhật danh sách phương tiện

@@ -73,6 +73,42 @@ class ChinhSachHuyTourSeeder extends Seeder
             'TOUR27' => [[48, 100.00, $d7], [24, 75.00, $d7], [12, 45.00, $d7]],
             // Tour 28: Cắm Trại Glamping Đèo Hải Vân & Đón Bình Minh Vịnh Lăng Cô (2N1Đ)
             'TOUR28' => [[96, 100.00, $d7], [72, 70.00, $d7], [48, 40.00, $d7]],
+            // Tour 29: Thánh Địa Mỹ Sơn Chuyên Sâu - Múa Chăm Apsara & Sông Thu Bồn
+            'TOUR29' => [[72, 100.00, $m1], [48, 70.00, $m1], [24, 50.00, $m1], [0, 0.00, $m1]],
+            // Tour 30: Phố Cổ Hội An - Rừng Dừa Bảy Mẫu - Hoa Đăng Sông Hoài
+            'TOUR30' => [[72, 100.00, $m1], [48, 70.00, $m1], [24, 50.00, $m1], [0, 0.00, $m1]],
+            // Tour 31: Cano Cao Tốc Đảo Cù Lao Chàm - Lặn San Hô Hòn Dài & Bãi Ông
+            'TOUR31' => [[72, 100.00, $m1], [48, 70.00, $m1], [24, 50.00, $m1], [0, 0.00, $m1]],
+            // Tour 32: Giải Trí VinWonders Nam Hội An & River Safari
+            'TOUR32' => [[72, 100.00, $m1], [48, 70.00, $m1], [24, 50.00, $m1], [0, 0.00, $m1]],
+            // Tour 33: Công Viên Ấn Tượng Hội An & Show Thực Cảnh Ký Ức Hội An
+            'TOUR33' => [[72, 100.00, $m1], [48, 70.00, $m1], [24, 50.00, $m1], [0, 0.00, $m1]],
+            // Tour 34: Hành Trình Tam Làng Nghề Cổ Hội An: Thanh Hà - Trà Quế - Kim Bồng
+            'TOUR34' => [[48, 100.00, $d20], [36, 70.00, $d20], [24, 50.00, $d20], [0, 0.00, $d20]],
+            // Tour 35: Sinh Thái Đại Ngàn Cổng Trời Đông Giang 2N1Đ
+            'TOUR35' => [[120, 100.00, $d20], [72, 70.00, $d20], [48, 50.00, $d20], [0, 0.00, $d20]],
+            // Tour 36: Nam Quảng Nam: Hồ Phú Ninh - Làng Bích Họa Tam Thanh & Mẹ Thứ
+            'TOUR36' => [[72, 100.00, $d20], [48, 70.00, $d20], [24, 50.00, $d20], [0, 0.00, $d20]],
+            // Tour 37: Xứ Tiên Quảng Nam: Làng Cổ Lộc Yên Tiên Phước & Thánh Địa Mỹ Sơn
+            'TOUR37' => [[72, 100.00, $d15], [48, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
+            // Tour 38: Hải Vân Quan - Đầm Lập An - Vịnh Lăng Cô & VQG Bạch Mã
+            'TOUR38' => [[72, 100.00, $d15], [48, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
+            // Tour 39: Hành Hương Thiền Viện Trúc Lâm Bạch Mã Hồ Truồi & Vịnh Lăng Cô
+            'TOUR39' => [[48, 100.00, $d15], [36, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
+            // Tour 40: Nghỉ Dưỡng Biển An Bàng - Biển Cửa Đại - Thưởng Trà Hội An
+            'TOUR40' => [[48, 100.00, $d15], [36, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
+            // Tour 41: Kiến Trúc Di Sản Thương Cảng Faifo: Phúc Kiến - Tấn Ký - Chùa Cầu
+            'TOUR41' => [[48, 100.00, $d15], [24, 70.00, $d15], [12, 50.00, $d15], [0, 0.00, $d15]],
+            // Tour 42: Liên Tuyến Thánh Địa Mỹ Sơn - Hội An - Cù Lao Chàm 2N1Đ
+            'TOUR42' => [[120, 100.00, $d15], [72, 70.00, $d15], [48, 50.00, $d15], [0, 0.00, $d15]],
+            // Tour 43: Liên Tuyến Di Sản Đà Nẵng - Bà Nà Hills - Hội An - Mỹ Sơn 3N2Đ
+            'TOUR43' => [[168, 100.00, $d7], [120, 70.00, $d7], [72, 50.00, $d7], [0, 0.00, $d7]],
+            // Tour 44: Đại Hành Trình Đà Nẵng - Bà Nà - Hội An - Mỹ Sơn - Lăng Cô - Bạch Mã 4N3Đ
+            'TOUR44' => [[168, 100.00, $d7], [120, 70.00, $d7], [72, 50.00, $d7], [0, 0.00, $d7]],
+            // Tour 45: Cắm Trại Sinh Thái Đảo Cù Lao Chàm 2N1Đ
+            'TOUR45' => [[120, 100.00, $d7], [72, 70.00, $d7], [48, 50.00, $d7], [0, 0.00, $d7]],
+            // Tour 46: Nghỉ Dưỡng Khoáng Nóng Hồ Phú Ninh & Làng Cổ Lộc Yên 2N1Đ
+            'TOUR46' => [[120, 100.00, $d7], [72, 70.00, $d7], [48, 50.00, $d7], [0, 0.00, $d7]],
         ];
 
         $rows = [];
@@ -91,6 +127,6 @@ class ChinhSachHuyTourSeeder extends Seeder
             }
         }
 
-        DB::table('chinh_sach_huy_tours')->insert($rows);
+        DB::table('chinh_sach_huy_tours')->upsert($rows, ['ma_chinh_sach']);
     }
 }

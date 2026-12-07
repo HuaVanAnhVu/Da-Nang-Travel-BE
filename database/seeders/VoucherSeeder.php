@@ -219,6 +219,53 @@ class VoucherSeeder extends Seeder
             ],
         ];
 
+        // ==========================================================
+        // VOUCHER MỞ RỘNG VC13..VC30 (Hội An Heritage, Mỹ Sơn, Summer Sea, Family, Partner...)
+        // ==========================================================
+        $extra = [
+            ['VC13', 'ND01', null,   'HOIANHERITAGE15', 'phan_tram', 15.00,     1000000.00, 300000.00, -12, 75, 200, 46, true,  'Hội An Heritage - giảm 15% các tour phố cổ, làng nghề'],
+            ['VC14', 'ND01', null,   'MYSONDISCOVERY',  'tien_mat',  150000.00, 1500000.00, 150000.00, -10, 80, 150, 31, true,  'Mỹ Sơn Discovery - giảm 150K tour Thánh Địa Mỹ Sơn'],
+            ['VC15', 'ND01', null,   'SUMMERSEA12',     'phan_tram', 12.00,     800000.00,  200000.00, -20, 40, 300, 118, true, 'Summer Sea - giảm 12% tour biển đảo, lặn san hô'],
+            ['VC16', 'ND01', null,   'FAMILYCOMBO10',   'phan_tram', 10.00,     4000000.00, 500000.00, -15, 90, 120, 27, true,  'Family Combo - giảm 10% đơn từ 4 triệu cho nhóm gia đình'],
+            ['VC17', 'ND15', 'DT05', 'HERITAGE200K',    'tien_mat',  200000.00, 2000000.00, 200000.00, -8,  60, 80,  17, true,  'Partner Heritage Routes - giảm 200K tour di sản Chăm Pa'],
+            ['VC18', 'ND16', 'DT06', 'EXPLORER12',      'phan_tram', 12.00,     900000.00,  180000.00, -7,  50, 100, 23, true,  'Partner Miền Trung Explorer - giảm 12% tour khám phá'],
+            ['VC19', 'ND11', 'DT01', 'DISCOVERY300K',   'tien_mat',  300000.00, 2500000.00, 300000.00, -6,  45, 60,  9,  true,  'Partner Việt Discovery - giảm 300K tour 2 ngày 1 đêm'],
+            ['VC20', 'ND12', 'DT02', 'SGTOURIST10',     'phan_tram', 10.00,     1200000.00, 250000.00, -9,  55, 90,  21, true,  'Partner Sài Gòn Tourist - giảm 10% tour liên tuyến'],
+            ['VC21', 'ND13', 'DT03', 'SUNWORLD80K',     'tien_mat',  80000.00,  900000.00,  80000.00,  -5,  35, 250, 74, true,  'Partner Sun World - giảm 80K combo VinWonders & Bà Nà'],
+            ['VC22', 'ND14', 'DT04', 'RIVER10',         'phan_tram', 10.00,     500000.00,  100000.00, -4,  30, 140, 38, true,  'Partner Danang River Cruise - giảm 10% tour sông, biển chiều'],
+            ['VC23', 'ND01', null,   'DONGGIANG20',     'phan_tram', 20.00,     1500000.00, 400000.00, -3,  70, 60,  7,  true,  'Cổng Trời Đông Giang - giảm 20% săn mây đại ngàn'],
+            ['VC24', 'ND01', null,   'HAIVANLANGCO15',  'phan_tram', 15.00,     600000.00,  150000.00, -3,  65, 100, 12, true,  'Hải Vân - Lăng Cô - Bạch Mã giảm 15%'],
+            ['VC25', 'ND01', null,   'CULAOCHAM100K',   'tien_mat',  100000.00, 1000000.00, 100000.00, -2,  50, 180, 41, true,  'Khám phá Cù Lao Chàm - giảm 100K mỗi đơn'],
+            ['VC26', 'ND01', null,   'NIGHTHOIAN10',    'phan_tram', 10.00,     700000.00,  120000.00, -2,  45, 200, 55, true,  'Đêm Hội An - Hoa đăng & Ký Ức Hội An giảm 10%'],
+            ['VC27', 'ND01', null,   'EARLYBIRD7',      'phan_tram', 7.00,      2000000.00, 350000.00, -1,  120, 300, 4, true,  'Early Bird - đặt sớm tour dài ngày giảm 7%'],
+            ['VC28', 'ND01', null,   'FOODIE10',        'phan_tram', 10.00,     400000.00,  80000.00,  -1,  60, 250, 29, true,  'Foodie Quảng Nam - Cao lầu, Mì Quảng, Cơm gà giảm 10%'],
+            // Voucher tạm dừng
+            ['VC29', 'ND01', null,   'WEEKDAYGO',       'phan_tram', 8.00,      500000.00,  100000.00, -25, 25, 100, 15, false, 'Weekday Go - tạm dừng (đang rà soát điều kiện áp dụng)'],
+            // Voucher đã hết hạn
+            ['VC30', 'ND01', null,   'TETSALE2025',     'tien_mat',  120000.00, 900000.00,  120000.00, -75, -10, 100, 96, true, 'Tết Sale 2025 - đã kết thúc'],
+        ];
+
+        foreach ($extra as [$ma, $tao, $doiTac, $code, $loai, $giaTri, $toiThieu, $toiDa, $startOffset, $endOffset, $gioiHan, $daDung, $kichHoat]) {
+            $start = $now->copy()->addDays($startOffset);
+            $records[] = [
+                'ma_voucher'            => $ma,
+                'nguoi_tao_id'          => $tao,
+                'ma_doi_tac'            => $doiTac,
+                'ma_giam_gia'           => $code,
+                'loai_giam_gia'         => $loai,
+                'gia_tri_giam'          => $giaTri,
+                'gia_tri_don_toi_thieu' => $toiThieu,
+                'giam_toi_da'           => $toiDa,
+                'ngay_bat_dau'          => $start,
+                'ngay_ket_thuc'         => $now->copy()->addDays($endOffset),
+                'gioi_han_su_dung'      => $gioiHan,
+                'so_lan_da_dung'        => $daDung,
+                'trang_thai_kich_hoat'  => $kichHoat,
+                'created_at'            => $start,
+                'updated_at'            => $now,
+            ];
+        }
+
         DB::table('vouchers')->upsert($records, ['ma_voucher']);
     }
 }

@@ -236,10 +236,164 @@ class TuyenDiemTourSeeder extends Seeder
 
             // Tour 28: Tour Cắm Trại Glamping Đèo Hải Vân & Đón Bình Minh Vịnh Lăng Cô (4 điểm)
             'TOUR28' => [
-                ['thu_tu' => 1, 'ma_dia_diem' => 'POI04'], // Cầu Rồng & Cầu Tình Yêu Đà Nẵng
-                ['thu_tu' => 2, 'ma_dia_diem' => 'POI16'], // Khu Du Lịch Sinh Thái Suối Lương Hải Vân
-                ['thu_tu' => 3, 'ma_dia_diem' => 'POI02'], // Bán Đảo Sơn Trà & Chùa Linh Ứng
-                ['thu_tu' => 4, 'ma_dia_diem' => 'POI05'], // Bãi Biển Mỹ Khê Đà Nẵng
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI04'],  // Cầu Rồng & Cầu Tình Yêu Đà Nẵng
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI16'],  // Khu Du Lịch Sinh Thái Suối Lương Hải Vân
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI167'], // Hải Vân Quan - Đỉnh Đèo Hải Vân
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI168'], // Vịnh Biển Lăng Cô & Đầm Lập An
+            ],
+
+            // Tour 29: Tour Khám Phá Thánh Địa Mỹ Sơn Chuyên Sâu - Múa Chăm Apsara & Sông Thu Bồn (4 điểm)
+            'TOUR29' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI07'],  // Bảo Tàng Điêu Khắc Chăm Đà Nẵng
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI151'], // Khu Đền Tháp Thánh Địa Mỹ Sơn (UNESCO)
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI155'], // Làng Gốm Thanh Hà & Công Viên Đất Nung Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 30: Tour Phố Cổ Hội An - Rừng Dừa Bảy Mẫu - Thả Đèn Hoa Đăng Sông Hoài (5 điểm)
+            'TOUR30' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI03'],  // Danh Thắng Ngũ Hành Sơn & Động Huyền Không
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI10'],  // Rừng Dừa Bảy Mẫu Cẩm Thanh Hội An
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI160'], // Hội Quán Phúc Kiến Phố Cổ Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI161'], // Nhà Cổ Tấn Ký Hội An
+                ['thu_tu' => 5, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 31: Tour Cano Cao Tốc Đảo Cù Lao Chàm - Lặn Ngắm San Hô Hòn Dài & Bãi Ông (4 điểm)
+            'TOUR31' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI159'], // Bãi Biển Cửa Đại Hội An
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI152'], // Đảo Cù Lao Chàm - Khu Dự Trữ Sinh Quyển Thế Giới
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI158'], // Bãi Biển An Bàng Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 32: Tour Giải Trí VinWonders Nam Hội An - River Safari & Đảo Văn Hóa Dân Gian (4 điểm)
+            'TOUR32' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI155'], // Làng Gốm Thanh Hà & Công Viên Đất Nung Hội An
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI153'], // Khu Giải Trí VinWonders Nam Hội An & River Safari
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI159'], // Bãi Biển Cửa Đại Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 33: Combo Công Viên Ấn Tượng Hội An & Show Thực Cảnh Ký Ức Hội An (4 điểm)
+            'TOUR33' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI160'], // Hội Quán Phúc Kiến Phố Cổ Hội An
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI161'], // Nhà Cổ Tấn Ký Hội An
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI154'], // Công Viên Ấn Tượng Hội An & Show Ký Ức Hội An
+            ],
+
+            // Tour 34: Tour Hành Trình Tam Làng Nghề Cổ Hội An: Thanh Hà - Trà Quế - Kim Bồng (4 điểm)
+            'TOUR34' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI156'], // Làng Rau Trà Quế Hội An
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI155'], // Làng Gốm Thanh Hà & Công Viên Đất Nung Hội An
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI157'], // Làng Mộc Kim Bồng Cẩm Kim Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 35: Tour Sinh Thái Đại Ngàn Cổng Trời Đông Giang 2N1Đ (5 điểm)
+            'TOUR35' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI100'], // Làng Cổ Túy Loan & Đình Làng Túy Loan
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI08'],  // Công Viên Suối Khoáng Nóng Núi Thần Tài
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI50'],  // Khu Du Lịch Trượt Thác Hòa Phú Thành
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI162'], // Khu Du Lịch Sinh Thái Cổng Trời Đông Giang
+                ['thu_tu' => 5, 'ma_dia_diem' => 'POI04'],  // Cầu Rồng & Cầu Tình Yêu Đà Nẵng
+            ],
+
+            // Tour 36: Tour Nam Quảng Nam: Hồ Phú Ninh - Làng Bích Họa Tam Thanh & Tượng Đài Mẹ Thứ (4 điểm)
+            'TOUR36' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI165'], // Quần Thể Tượng Đài Mẹ Việt Nam Anh Hùng
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI164'], // Làng Bích Họa Tam Thanh & Biển Tam Thanh
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI163'], // Khu Du Lịch Sinh Thái Hồ Phú Ninh
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 37: Tour Xứ Tiên Quảng Nam: Làng Cổ Lộc Yên Tiên Phước & Thánh Địa Mỹ Sơn (4 điểm)
+            'TOUR37' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI151'], // Khu Đền Tháp Thánh Địa Mỹ Sơn (UNESCO)
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI166'], // Làng Cổ Lộc Yên Tiên Phước
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI155'], // Làng Gốm Thanh Hà & Công Viên Đất Nung Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 38: Tour Hải Vân Quan - Đầm Lập An - Vịnh Lăng Cô & Vườn Quốc Gia Bạch Mã (4 điểm)
+            'TOUR38' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI167'], // Hải Vân Quan - Đỉnh Đèo Hải Vân
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI168'], // Vịnh Biển Lăng Cô & Đầm Lập An
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI169'], // Vườn Quốc Gia Bạch Mã & Thác Đỗ Quyên
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI170'], // Thiền Viện Trúc Lâm Bạch Mã Hồ Truồi
+            ],
+
+            // Tour 39: Tour Hành Hương Thiền Viện Trúc Lâm Bạch Mã Hồ Truồi & Vịnh Lăng Cô (4 điểm)
+            'TOUR39' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI65'],  // Bãi Biển Xuân Thiều (Vịnh Đà Nẵng)
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI167'], // Hải Vân Quan - Đỉnh Đèo Hải Vân
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI170'], // Thiền Viện Trúc Lâm Bạch Mã Hồ Truồi
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI168'], // Vịnh Biển Lăng Cô & Đầm Lập An
+            ],
+
+            // Tour 40: Tour Nghỉ Dưỡng Biển An Bàng - Biển Cửa Đại - Phố Cổ Hội An (5 điểm)
+            'TOUR40' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI158'], // Bãi Biển An Bàng Hội An
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI156'], // Làng Rau Trà Quế Hội An
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI159'], // Bãi Biển Cửa Đại Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+                ['thu_tu' => 5, 'ma_dia_diem' => 'POI154'], // Công Viên Ấn Tượng Hội An & Show Ký Ức Hội An
+            ],
+
+            // Tour 41: Tour Kiến Trúc Di Sản Thương Cảng Faifo: Phúc Kiến - Tấn Ký - Chùa Cầu (4 điểm)
+            'TOUR41' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI160'], // Hội Quán Phúc Kiến Phố Cổ Hội An
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI161'], // Nhà Cổ Tấn Ký Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI157'], // Làng Mộc Kim Bồng Cẩm Kim Hội An
+            ],
+
+            // Tour 42: Tour Liên Tuyến Thánh Địa Mỹ Sơn - Phố Cổ Hội An - Đảo Cù Lao Chàm 2N1Đ (5 điểm)
+            'TOUR42' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI03'],  // Danh Thắng Ngũ Hành Sơn & Động Huyền Không
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI151'], // Khu Đền Tháp Thánh Địa Mỹ Sơn (UNESCO)
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI154'], // Công Viên Ấn Tượng Hội An & Show Ký Ức Hội An
+                ['thu_tu' => 5, 'ma_dia_diem' => 'POI152'], // Đảo Cù Lao Chàm - Khu Dự Trữ Sinh Quyển Thế Giới
+            ],
+
+            // Tour 43: Tour Liên Tuyến Di Sản Đà Nẵng - Bà Nà Hills - Hội An - Mỹ Sơn 3N2Đ (6 điểm)
+            'TOUR43' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI02'],  // Bán Đảo Sơn Trà & Chùa Linh Ứng
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI01'],  // Sun World Bà Nà Hills & Cầu Vàng
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI04'],  // Cầu Rồng & Cầu Tình Yêu Đà Nẵng
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI151'], // Khu Đền Tháp Thánh Địa Mỹ Sơn (UNESCO)
+                ['thu_tu' => 5, 'ma_dia_diem' => 'POI10'],  // Rừng Dừa Bảy Mẫu Cẩm Thanh Hội An
+                ['thu_tu' => 6, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 44: Đại Hành Trình Con Đường Di Sản Đà Nẵng - Hội An - Mỹ Sơn - Lăng Cô - Bạch Mã 4N3Đ (8 điểm)
+            'TOUR44' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI01'],  // Sun World Bà Nà Hills & Cầu Vàng
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI05'],  // Bãi Biển Mỹ Khê Đà Nẵng
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI151'], // Khu Đền Tháp Thánh Địa Mỹ Sơn (UNESCO)
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+                ['thu_tu' => 5, 'ma_dia_diem' => 'POI153'], // Khu Giải Trí VinWonders Nam Hội An & River Safari
+                ['thu_tu' => 6, 'ma_dia_diem' => 'POI167'], // Hải Vân Quan - Đỉnh Đèo Hải Vân
+                ['thu_tu' => 7, 'ma_dia_diem' => 'POI168'], // Vịnh Biển Lăng Cô & Đầm Lập An
+                ['thu_tu' => 8, 'ma_dia_diem' => 'POI169'], // Vườn Quốc Gia Bạch Mã & Thác Đỗ Quyên
+            ],
+
+            // Tour 45: Tour Cắm Trại Sinh Thái Đảo Cù Lao Chàm 2N1Đ (4 điểm)
+            'TOUR45' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI159'], // Bãi Biển Cửa Đại Hội An
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI152'], // Đảo Cù Lao Chàm - Khu Dự Trữ Sinh Quyển Thế Giới
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI10'],  // Rừng Dừa Bảy Mẫu Cẩm Thanh Hội An
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],  // Phố Cổ Hội An & Chùa Cầu
+            ],
+
+            // Tour 46: Tour Nghỉ Dưỡng Khoáng Nóng Hồ Phú Ninh & Làng Cổ Lộc Yên 2N1Đ (4 điểm)
+            'TOUR46' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI165'], // Quần Thể Tượng Đài Mẹ Việt Nam Anh Hùng
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI163'], // Khu Du Lịch Sinh Thái Hồ Phú Ninh
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI166'], // Làng Cổ Lộc Yên Tiên Phước
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI164'], // Làng Bích Họa Tam Thanh & Biển Tam Thanh
             ],
         ];
 

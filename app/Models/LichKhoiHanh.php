@@ -39,4 +39,13 @@ class LichKhoiHanh extends Model
         'kinh_nghiem_hdv',
     ];
 
+    public function tour()
+    {
+        return $this->belongsTo(TourDuLich::class, 'ma_tour', 'ma_tour');
+    }
+
+    public function datTours()
+    {
+        return $this->hasMany(DatTour::class, 'ma_lich_khoi_hanh', 'ma_lich_khoi_hanh');
+    }
 }

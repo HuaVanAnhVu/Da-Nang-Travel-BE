@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
 class sendMailJob implements ShouldQueue
@@ -25,9 +26,13 @@ class sendMailJob implements ShouldQueue
 
     public function handle(): void
     {
-        Mail::send($this->mail_view, ['data' => $this->mail_data], function ($message) {
-            $message->to($this->mail_to);
-            $message->subject($this->mail_subject);
-        });
+        try {
+            Mail::send($this->mail_view, ['data' => $this->mail_data], function ($message) {
+                $message->to($this->mail_to);
+                $message->subject($this->mail_subject);
+            });
+        } catch (\Throwable $e) {
+            Log::warning('sendMailJob skipped/failed: ' . $e->getMessage());
+        }
     }
 }
