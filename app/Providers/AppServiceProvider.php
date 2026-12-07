@@ -25,7 +25,7 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Mail::extend('gas', function (array $config = []) {
-         return new class($config['url'] ?? '') extends AbstractTransport {
+            return new class($config['endpoint'] ?? '') extends AbstractTransport {
              public function __construct(protected string $url)
              {
                  parent::__construct();
