@@ -95,6 +95,8 @@ class ThongBaoController extends Controller
      */
     public function getData(Request $request)
     {
+        $this->dongBoTrangThaiDatTour();
+
         $user = $this->resolveCurrentUser($request);
         if (!$user) {
             return response()->json([
@@ -224,13 +226,22 @@ class ThongBaoController extends Controller
 
         switch ($tb->loai_thong_bao) {
             case 'dat_tour':
+                if ($vaiTro === 'client' && $containsAny($noiDungGop, ['chờ đối tác xác nhận', 'chờ thanh toán'])) {
+                    return [
+                        'icon'       => 'bx bx-time-five',
+                        'icon_bg'    => 'bg-amber-50 text-amber-600',
+                        'loai_nhan'  => 'Chờ xác nhận',
+                        'link'       => '/client/quan-ly-don-dat-tour',
+                        'link_label' => 'Kiểm tra trạng thái đơn',
+                    ];
+                }
                 if ($vaiTro === 'client' && $containsAny($noiDungGop, ['thanh toán thành công', 'giao dịch qua ví'])) {
                     return [
                         'icon'       => 'bx bx-credit-card',
                         'icon_bg'    => 'bg-emerald-50 text-emerald-600',
                         'loai_nhan'  => 'Thanh toán',
-                        'link'       => '/client/giao-dich-thanh-toan',
-                        'link_label' => 'Xem lịch sử giao dịch',
+                        'link'       => '/client/quan-ly-don-dat-tour',
+                        'link_label' => 'Xem đơn đặt tour',
                     ];
                 }
                 return match ($vaiTro) {

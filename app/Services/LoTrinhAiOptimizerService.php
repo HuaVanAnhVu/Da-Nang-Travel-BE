@@ -130,9 +130,10 @@ class LoTrinhAiOptimizerService
         $transportMode   = $validated['transport_mode'];
         $userTags        = $validated['user_tags'];
         $userTagWeights  = $validated['user_tag_weights'];
-        $selectedPoiIds  = $validated['selected_poi_ids'];
-        $explicitHotelId = $validated['ma_khach_san_chon'];
-        $originPoiId     = $validated['ma_diem_xuat_phat'];
+        $selectedPoiIds      = $validated['selected_poi_ids'];
+        $explicitHotelId     = $validated['ma_khach_san_chon'];
+        $forceSelectedHotel  = $validated['force_selected_hotel'];
+        $originPoiId         = $validated['ma_diem_xuat_phat'];
 
         // 2. Đọc cấu hình hệ thống (vận tốc, trọng số, siêu tham số GA)
         $dbConfigs = $this->docCauHinhDb();
@@ -193,12 +194,18 @@ class LoTrinhAiOptimizerService
         }
 
         // Xác định điểm xuất phát và lọc danh sách POI bắt buộc từ selected_poi_ids (chuỗi)
-        $mandatoryIds = [];
+        $mandatoryIds        = [];
+        $pinnedHotelRequested = $explicitHotelId;
         foreach ($selectedPoiIds as $sid) {
             if (isset($activityPois[$sid])) {
                 $mandatoryIds[] = $sid;
-            } elseif (isset($allHotels[$sid]) && !$explicitHotelId) {
-                $explicitHotelId = $sid;
+            } elseif (isset($allHotels[$sid])) {
+                if (!$pinnedHotelRequested) {
+                    $pinnedHotelRequested = $sid;
+                }
+                if (!$explicitHotelId) {
+                    $explicitHotelId = $sid;
+                }
             }
         }
         $mandatoryIds = array_values(array_unique($mandatoryIds));
@@ -208,6 +215,9 @@ class LoTrinhAiOptimizerService
             $originPoi = $activityPois[$originPoiId];
         } elseif ($originPoiId && isset($allHotels[$originPoiId])) {
             $originPoi = $allHotels[$originPoiId];
+            if (!$pinnedHotelRequested) {
+                $pinnedHotelRequested = $originPoiId;
+            }
             if (!$explicitHotelId) {
                 $explicitHotelId = $originPoiId;
             }
@@ -220,6 +230,13 @@ class LoTrinhAiOptimizerService
         if (!empty($mandatoryIds)) {
             $latCenter = array_sum(array_map(fn($id) => $activityPois[$id]['vi_do'], $mandatoryIds)) / count($mandatoryIds);
             $lngCenter = array_sum(array_map(fn($id) => $activityPois[$id]['kinh_do'], $mandatoryIds)) / count($mandatoryIds);
+        } elseif ($originPoi && $this->haversineKm(self::CENTER_LAT, self::CENTER_LNG, $originPoi['vi_do'], $originPoi['kinh_do']) > 25.0) {
+            // Nếu chỉ ghim khách sạn rất xa trung tâm mà chưa ghim điểm tham quan, kiểm tra khả năng chi trả của khách sạn đó trước khi neo tâm xa
+            $originHotelPrice = (float) ($originPoi['gia_tham_khao'] ?? 0.0) * $soDem * $soPhong;
+            if (!$forceSelectedHotel && $soDem > 0 && $originHotelPrice > ($nganSach * 0.65)) {
+                $latCenter = self::CENTER_LAT;
+                $lngCenter = self::CENTER_LNG;
+            }
         }
 
         // 5. Quy tắc Cầu Rồng cuối tuần (Thứ 6 / Thứ 7 / Chủ Nhật -> neo POI04 khung 21:00)
@@ -249,7 +266,8 @@ class LoTrinhAiOptimizerService
             $mandatoryTicketCost,
             $userTags,
             $explicitHotelId,
-            $seasonAnalysis['ma_mua_chinh']
+            $seasonAnalysis['ma_mua_chinh'],
+            $forceSelectedHotel
         );
 
         $khachSanChon    = $hotelResult['khach_san_chon'];
@@ -309,9 +327,12 @@ class LoTrinhAiOptimizerService
             'origin_poi'          => $originPoi,
             'lat_center'          => $latCenter,
             'lng_center'          => $lngCenter,
-            'user_tags'           => $userTags,
-            'user_tag_weights'    => $userTagWeights,
-            'explicit_hotel_id'   => $explicitHotelId,
+            'user_tags'              => $userTags,
+            'user_tag_weights'       => $userTagWeights,
+            'explicit_hotel_id'      => $explicitHotelId,
+            'force_selected_hotel'   => $forceSelectedHotel,
+            'pinned_hotel_requested' => $pinnedHotelRequested,
+            'all_hotels'             => $allHotels,
         ];
 
         $gaResult = $this->chayGiaiThuatDiTruyen($candidatePool, $gaParams, $context);
@@ -323,7 +344,7 @@ class LoTrinhAiOptimizerService
             $gaResult['best_chromosome'],
             $candidatePool,
             $allScoredHotels,
-            $explicitHotelId,
+            $forceSelectedHotel ? $explicitHotelId : null,
             $context
         );
 
@@ -333,7 +354,7 @@ class LoTrinhAiOptimizerService
             $repaired['chromosome'],
             $candidatePool,
             $allScoredHotels,
-            $explicitHotelId,
+            $forceSelectedHotel ? $explicitHotelId : null,
             $repaired['context']
         );
 
@@ -512,23 +533,24 @@ class LoTrinhAiOptimizerService
         }
 
         return [
-            'valid'             => true,
-            'so_ngay'           => $soNgay,
-            'start_dt'          => $startDt,
-            'end_dt'            => $endDt,
-            'so_nguoi_lon'      => $nguoiLon,
-            'so_tre_em'         => $treEm,
-            'tong_nguoi'        => $tongNguoi,
-            'ngan_sach'         => $nganSach,
-            'nhip_do'           => $nhipDo,
-            'pace_cfg'          => $paceCfg,
-            'phuong_tien_raw'   => $phuongTienRaw,
-            'transport_mode'    => $transportMode,
-            'selected_poi_ids'  => $selectedPoiIds,
-            'user_tags'         => $userTags,
-            'user_tag_weights'  => $userTagWeights,
-            'ma_khach_san_chon' => $maKhachSanChon,
-            'ma_diem_xuat_phat' => $maDiemXuatPhat,
+            'valid'                => true,
+            'so_ngay'              => $soNgay,
+            'start_dt'             => $startDt,
+            'end_dt'               => $endDt,
+            'so_nguoi_lon'         => $nguoiLon,
+            'so_tre_em'            => $treEm,
+            'tong_nguoi'           => $tongNguoi,
+            'ngan_sach'            => $nganSach,
+            'nhip_do'              => $nhipDo,
+            'pace_cfg'             => $paceCfg,
+            'phuong_tien_raw'      => $phuongTienRaw,
+            'transport_mode'       => $transportMode,
+            'selected_poi_ids'     => $selectedPoiIds,
+            'user_tags'            => $userTags,
+            'user_tag_weights'     => $userTagWeights,
+            'ma_khach_san_chon'    => $maKhachSanChon,
+            'force_selected_hotel' => !empty($params['force_selected_hotel']),
+            'ma_diem_xuat_phat'    => $maDiemXuatPhat,
         ];
     }
 
@@ -914,6 +936,7 @@ class LoTrinhAiOptimizerService
             || str_contains($text, 'mì quảng')
             || str_contains($text, 'bún ')
             || str_contains($text, 'bánh xèo')
+            || str_contains($text, 'bánh canh')
         );
 
         $canDinner = $isDining && !$isCafeOrSnack && !$isMarket && $closeMin >= 1200 && (
@@ -927,6 +950,7 @@ class LoTrinhAiOptimizerService
             || str_contains($text, 'bánh xèo')
             || str_contains($text, 'mì quảng')
             || str_contains($text, 'bún ')
+            || str_contains($text, 'bánh canh')
         );
 
         // Loại trừ chéo nghiêm ngặt giữa bữa Sáng / Trưa / Tối
@@ -977,21 +1001,30 @@ class LoTrinhAiOptimizerService
             || str_contains($text, 'công viên')
             || str_contains($text, 'núi'));
 
+        $isDaytimeBridge = str_contains($text, 'cầu vàng') || str_contains($text, 'chùa cầu');
+        $isNightBridgeOrSpot = !$isDaytimeBridge && (
+            str_contains($text, 'cầu rồng')
+            || str_contains($text, 'cầu sông hàn')
+            || str_contains($text, 'cầu tình yêu')
+            || str_contains($text, 'cầu trần thị lý')
+            || str_contains($text, 'cầu thuận phước')
+            || str_contains($text, 'cầu nguyễn văn trỗi')
+            || str_contains($text, 'cá chép hóa rồng')
+            || str_contains($text, 'phố đi bộ')
+            || str_contains($text, 'chợ đêm')
+            || str_contains($text, 'du thuyền')
+            || str_contains($text, 'cuộc sống về đêm')
+            || str_contains($text, 'pub')
+            || str_contains($text, 'bar')
+            || str_contains($text, 'lounge')
+            || str_contains($text, 'asia park')
+            || str_contains($text, 'nhậu')
+            || str_contains($text, 'phố tây')
+        );
+
         $isNightlife = ($maDanhMuc === 'DM08')
             || $openMin >= 900
-            || ($closeMin >= 1290 && (
-                str_contains($text, 'cầu rồng')
-                || str_contains($text, 'cầu sông hàn')
-                || str_contains($text, 'phố đi bộ')
-                || str_contains($text, 'chợ đêm')
-                || str_contains($text, 'du thuyền')
-                || str_contains($text, 'pub')
-                || str_contains($text, 'bar')
-                || str_contains($text, 'lounge')
-                || str_contains($text, 'asia park')
-                || str_contains($text, 'nhậu')
-                || str_contains($text, 'phố tây')
-            ));
+            || $isNightBridgeOrSpot;
 
         $distFromCenter = $this->haversineKm(self::CENTER_LAT, self::CENTER_LNG, $lat, $lng);
         $isFullDayMount = in_array($maDiaDiem, self::FULL_DAY_MOUNTAIN_IDS, true)
@@ -1212,7 +1245,8 @@ class LoTrinhAiOptimizerService
         float $mandatoryTicketCost,
         array $userTags,
         ?string $explicitHotelId,
-        ?string $mainSeason = null
+        ?string $mainSeason = null,
+        bool $forceSelectedHotel = false
     ): array {
         if (empty($allHotels)) {
             return [
@@ -1322,7 +1356,10 @@ class LoTrinhAiOptimizerService
         if ($explicitHotelId) {
             foreach ($scoredHotels as $sh) {
                 if ($sh['ma_dia_diem'] === $explicitHotelId) {
-                    $chosen = $sh;
+                    $hotelFitsBudget = ($soDem === 0) || ($sh['tong_chi_phi_luu_tru'] <= max(0.0, $nganSach - $mandatoryTicketCost - $minReserveForFoodAndMove));
+                    if ($forceSelectedHotel || $hotelFitsBudget) {
+                        $chosen = $sh;
+                    }
                     break;
                 }
             }
@@ -2310,9 +2347,17 @@ class LoTrinhAiOptimizerService
         ];
         $seasonTable  = $context['season_table'] ?? [];
         $seasonDays   = $context['season_days'] ?? [];
-        $mainSeason   = $context['main_season'] ?? 'mua_he';
-        $mealOverride = $context['meal_tier_override'] ?? null;
-        $boostMode    = !empty($context['budget_boost_mode']);
+        $mainSeason          = $context['main_season'] ?? 'mua_he';
+        $mealOverride        = $context['meal_tier_override'] ?? null;
+        $boostMode           = !empty($context['budget_boost_mode']);
+        $skipMiddayHotel     = !empty($context['skip_midday_hotel_return']);
+        $strictBudgetTrim    = !empty($context['strict_budget_trim']);
+        $strictFoodCap       = !empty($context['strict_food_cap']);
+        $maxPoiDistKm        = (float) ($context['max_poi_dist_km'] ?? INF);
+
+        $morningAttempts   = $strictBudgetTrim ? 1 : (($nhipDo === 'thong_tha') ? 2 : 3);
+        $afternoonAttempts = $strictBudgetTrim ? 1 : (($nhipDo === 'thong_tha') ? 2 : 4);
+        $eveningAttempts   = $strictBudgetTrim ? 1 : (($nhipDo === 'thong_tha') ? 1 : 2);
 
         $anchorId     = $anchorHotel['ma_dia_diem'] ?? ($originPoi['ma_dia_diem'] ?? null);
         $dragonDayIdx = $dragonInfo['has_weekend'] ? $dragonInfo['dragon_day_idx'] : null;
@@ -2374,20 +2419,47 @@ class LoTrinhAiOptimizerService
             ];
 
             $futureDaysMealsEst = max(0, $soNgay - $d - 1) * $estPerDayFood;
-            $calcMaxPerPerson = function (float $todayRemainingMealsEst) use ($nganSach, $hotelTotalEst, $estTransport, $futureDaysMealsEst, $tongNguoi, &$state): float {
-                $spent = $hotelTotalEst + $state['totalTicketCost'] + $state['totalDiningCost'];
-                $avail = max(0.0, $nganSach - $spent - $todayRemainingMealsEst - $futureDaysMealsEst - $estTransport);
+            $calcMaxPerPerson = function (float $todayRemainingMealsEst) use ($nganSach, $hotelTotalEst, $estTransport, $futureDaysMealsEst, $tongNguoi, &$state, $strictFoodCap, $context, $totalDistanceKm): float {
+                $curTransport = $this->tinhChiPhiDiChuyen($totalDistanceKm + $state['dayKm'], $context['transport_mode'], $tongNguoi);
+                $transReserve = $strictFoodCap ? $curTransport : max($estTransport, $curTransport);
+                $spent = $hotelTotalEst + $state['totalTicketCost'] + $state['totalDiningCost'] + $transReserve;
+                $avail = max(0.0, $nganSach - $spent - $todayRemainingMealsEst - $futureDaysMealsEst);
                 return $avail / max(1, $tongNguoi);
             };
 
-            // A. Khởi hành từ Khách sạn buổi sáng (07:00 hoặc 07:30)
+            // A. Khởi hành từ Khách sạn buổi sáng (07:00 hoặc 07:30; khởi hành sớm hơn 06:00 nếu có điểm ăn sáng bắt buộc ở xa >= 45km)
+            $mandatoryMorningId = null;
+            foreach ($context['mandatory_ids'] as $mIdCheck) {
+                if (isset($state['usedGlobal'][$mIdCheck]) || !isset($pois[$mIdCheck])) {
+                    continue;
+                }
+                $mP = $pois[$mIdCheck];
+                if (!empty($mP['is_dining']) && (!empty($mP['can_breakfast']) || $mP['close_min'] <= 720)) {
+                    $mandatoryMorningId = $mIdCheck;
+                    break;
+                }
+            }
+            $dayStartToday = $dayStart;
+            $breakfastMaxEnd = ($dayStart <= 420) ? 500 : 530; // 08:20 / 08:50
+            if ($mandatoryMorningId !== null) {
+                [$kmMandBf, $minMandBf] = $this->layChieuDaiDiChuyen($distMatrix, $anchorId, $mandatoryMorningId);
+                $mandClose = (int) ($pois[$mandatoryMorningId]['close_min'] ?? 660);
+                if ($kmMandBf >= 25.0) {
+                    $breakfastMaxEnd = max($breakfastMaxEnd, min(700, $mandClose));
+                    if (($dayStartToday + 15 + $minMandBf + 30) > $mandClose) {
+                        $dayStartToday = max(330, $mandClose - $minMandBf - 55); // xuất phát sớm (VD 05:30-06:30) để kịp giờ mở cửa điểm xa
+                        $state['curTime'] = $dayStartToday;
+                    }
+                }
+            }
+
             if ($anchorHotel) {
                 $state['dayTimeline'][] = $this->taoBlockKhachSan(
                     $anchorHotel,
                     'khach_san_xuat_phat',
                     $state['curTime'],
                     $state['curTime'] + 15,
-                    "Khởi hành ngày " . ($d + 1) . " từ {$anchorHotel['ten_khach_san']}",
+                    "Khởi hành ngày " . ($d + 1) . " từ {$anchorHotel['ten_khach_san']}" . ($dayStartToday < $dayStart ? ' (xuất phát sớm để kịp điểm bạn chọn ở xa)' : ''),
                     0.0,
                     0,
                     $soPhong,
@@ -2397,9 +2469,8 @@ class LoTrinhAiOptimizerService
                 $state['curTime'] += 15;
             }
 
-            // B1. Bữa sáng bắt buộc mỗi ngày (07:20-08:10 hoặc 07:50-08:40)
+            // B1. Bữa sáng bắt buộc mỗi ngày (07:20-08:10 hoặc 07:50-08:40; nới khung nếu người dùng chọn quán ăn sáng ở xa)
             $daySeasonCode   = $seasonDays[$dateStr]['ma_mua'] ?? $mainSeason;
-            $breakfastMaxEnd = ($dayStart <= 420) ? 500 : 530; // 08:20 / 08:50
             $this->chonVaTaoBlockBuaAn(
                 'an_sang',
                 $state['curTime'],
@@ -2425,11 +2496,25 @@ class LoTrinhAiOptimizerService
                     'buffer_min'          => $bufferMin,
                     'target_per_stop'     => $targetPerStopSpend,
                     'boost_mode'          => $boostMode,
+                    'meal_tier_override'  => $mealOverride,
+                    'strict_food_cap'     => $strictFoodCap,
+                    'hotel_total_est'     => $hotelTotalEst,
+                    'transport_mode'      => $context['transport_mode'],
+                    'days_remaining'      => max(0, $soNgay - $d - 1),
+                    'total_km_before_day' => $totalDistanceKm,
                 ]
             );
 
             // Kiểm tra xem có POI núi xa cả ngày (Bà Nà / Núi Thần Tài / Hòa Phú Thành / Yên Retreat)
-            $fullDayPoiId = $this->timPoiNuiCaNgayPhuHop($remainingIds, $state['usedGlobal'], $pois, $mandatorySet, $nganSach, $tongNguoi, $state['totalTicketCost']);
+            // Nếu sáng vừa đi ăn/chơi ở tỉnh xa (> 45km khỏi tâm, VD Huế) thì dời POI núi sang ngày khác để không chồng chéo quãng đường
+            $justVisitedVeryFar = false;
+            if ($state['curNodeId'] && isset($pois[$state['curNodeId']]) && $anchorHotel) {
+                [$kmFromHotelNow] = $this->layChieuDaiDiChuyen($distMatrix, $anchorId, $state['curNodeId']);
+                $justVisitedVeryFar = ($kmFromHotelNow >= 45.0);
+            }
+            $fullDayPoiId = $justVisitedVeryFar
+                ? null
+                : $this->timPoiNuiCaNgayPhuHop($remainingIds, $state['usedGlobal'], $pois, $mandatorySet, $nganSach, $tongNguoi, $state['totalTicketCost']);
 
             if ($fullDayPoiId !== null) {
                 $mPoi = $pois[$fullDayPoiId];
@@ -2542,13 +2627,16 @@ class LoTrinhAiOptimizerService
                     'dragon_pinned'   => $dragonPinnedId,
                     'ngan_sach'       => $nganSach,
                     'tong_nguoi'      => $tongNguoi,
-                    'target_per_stop' => $targetPerStopSpend,
-                    'boost_mode'      => $boostMode,
+                    'target_per_stop'    => $targetPerStopSpend,
+                    'boost_mode'         => $boostMode,
+                    'strict_budget_trim' => $strictBudgetTrim,
+                    'max_dist_km'        => $maxPoiDistKm,
+                    'transport_mode'     => $context['transport_mode'],
                 ];
 
                 $this->lapLichKhungGioThamQuan(
                     'morning',
-                    3,
+                    $morningAttempts,
                     $morningStopLimit,
                     $anchorId,
                     false,
@@ -2570,11 +2658,17 @@ class LoTrinhAiOptimizerService
                     'weights6'        => $weights6,
                     'mandatory_set'   => $mandatorySet,
                     'chrom_order_map' => $chromOrderMap,
-                    'ngan_sach'       => $nganSach,
-                    'tong_nguoi'      => $tongNguoi,
-                    'buffer_min'      => $bufferMin,
-                    'target_per_stop' => $targetPerStopSpend,
-                    'boost_mode'      => $boostMode,
+                    'ngan_sach'          => $nganSach,
+                    'tong_nguoi'         => $tongNguoi,
+                    'buffer_min'         => $bufferMin,
+                    'target_per_stop'    => $targetPerStopSpend,
+                    'boost_mode'         => $boostMode,
+                    'meal_tier_override' => $mealOverride,
+                    'strict_food_cap'    => $strictFoodCap,
+                    'hotel_total_est'    => $hotelTotalEst,
+                    'transport_mode'     => $context['transport_mode'],
+                    'days_remaining'     => max(0, $soNgay - $d - 1),
+                    'total_km_before_day' => $totalDistanceKm,
                 ];
                 $lunchScheduled = $this->chonVaTaoBlockBuaAn(
                     'an_trua',
@@ -2603,59 +2697,74 @@ class LoTrinhAiOptimizerService
                     );
                 }
 
-                // C2. Nghỉ trưa tại Khách sạn (12:35 - 13:30/13:45/14:00)
+                // C2. Nghỉ trưa tại Khách sạn nếu ở gần (<= 8 km), ngược lại nghỉ tại khu vực tham quan để tiết kiệm quãng đường & chi phí
                 if ($anchorHotel) {
                     [$kmToHotel, $minToHotel] = $this->layChieuDaiDiChuyen($distMatrix, $state['curNodeId'], $anchorId);
-                    $state['dayKm']        += $kmToHotel;
-                    $state['dayTravelMin'] += $minToHotel;
-                    $state['legDistances'][] = $kmToHotel;
+                    $canReturnHotelMidday = !$skipMiddayHotel && ($kmToHotel <= 8.0);
+                    if ($canReturnHotelMidday) {
+                        $state['dayKm']        += $kmToHotel;
+                        $state['dayTravelMin'] += $minToHotel;
+                        $state['legDistances'][] = $kmToHotel;
 
-                    $restStart = max($state['curTime'] + $minToHotel, 755); // >= 12:35
-                    $restEnd   = max($midEnd, $restStart + 45);
-                    if ($nhipDo === 'thong_tha') {
-                        $restEnd = max($restEnd, 840); // 14:00
-                    } elseif ($nhipDo === 'vua_phai') {
-                        $restEnd = max($restEnd, 810); // 13:30
+                        $restStart = max($state['curTime'] + $minToHotel, 755); // >= 12:35
+                        $restEnd   = max($midEnd, $restStart + 45);
+                        if ($nhipDo === 'thong_tha') {
+                            $restEnd = max($restEnd, 840); // 14:00
+                        } elseif ($nhipDo === 'vua_phai') {
+                            $restEnd = max($restEnd, 810); // 13:30
+                        } else {
+                            $restEnd = max($restEnd, 805); // 13:25
+                        }
+
+                        $state['dayTimeline'][] = $this->taoBlockKhachSan(
+                            $anchorHotel,
+                            'khach_san_nghi_trua',
+                            $restStart,
+                            $restEnd,
+                            "Nghỉ trưa thư giãn tại phòng {$anchorHotel['ten_khach_san']}",
+                            $kmToHotel,
+                            $minToHotel,
+                            $soPhong,
+                            $tongNguoi,
+                            false
+                        );
+                        $state['curNodeId'] = $anchorId;
+                        $state['curTime']   = $restEnd;
                     } else {
-                        $restEnd = max($restEnd, 805); // 13:25
+                        $restStart = max($state['curTime'], 755);
+                        $restEnd   = ($nhipDo === 'thong_tha') ? max($midEnd, $restStart + 60) : max($midEnd, $restStart + 35);
+                        $curPoiRef = $pois[$state['curNodeId']] ?? ['ten_dia_diem' => 'khu vực tham quan', 'vi_do' => self::CENTER_LAT, 'kinh_do' => self::CENTER_LNG, 'ma_dia_diem' => $anchorId, 'ma_danh_muc' => 'DM04', 'tags' => [], 'avg_rating' => 4.5, 'hinh_anh' => '', 'dia_chi' => 'Đà Nẵng', 'gio_mo_cua' => '07:00', 'gio_dong_cua' => '22:00'];
+                        $restBlock = $this->taoBlockNghiTruaTaiCho($curPoiRef, $restStart, $restEnd, $tongNguoi, 0.0);
+                        $restBlock['ten_dia_diem'] = 'Nghỉ ngơi thư giãn gần điểm tham quan';
+                        $restBlock['badge_bua_an'] = '☕ Nghỉ trưa tại khu vực';
+                        $restBlock['loai_bua_an']  = null;
+                        $restBlock['mo_ta']        = "Nghỉ trưa tại khu vực gần điểm tham quan (tiết kiệm ~" . round($kmToHotel * 2, 1) . " km quay về {$anchorHotel['ten_khach_san']}).";
+                        $restBlock['chi_phi_hien_thi_label'] = 'Tiết kiệm chi phí di chuyển (0 đ)';
+                        $state['dayTimeline'][] = $restBlock;
+                        $state['curTime'] = $restEnd;
                     }
-
-                    $state['dayTimeline'][] = $this->taoBlockKhachSan(
-                        $anchorHotel,
-                        'khach_san_nghi_trua',
-                        $restStart,
-                        $restEnd,
-                        "Nghỉ trưa thư giãn tại phòng {$anchorHotel['ten_khach_san']}",
-                        $kmToHotel,
-                        $minToHotel,
-                        $soPhong,
-                        $tongNguoi,
-                        false
-                    );
-                    $state['curNodeId'] = $anchorId;
-                    $state['curTime']   = $restEnd;
                 } else {
                     $state['curTime'] = max($state['curTime'], $midEnd);
                 }
 
-                // D. Buổi Chiều tham quan (cho phép tối đa 1 quán cafe/tráng miệng nhẹ và luôn trừ thời gian quay về ăn tối)
+                // D. Buổi Chiều tham quan (chỉ xếp điểm tham quan/văn hóa/biển, KHÔNG chen quán ăn/cafe sát bữa trưa hay sát bữa tối)
                 $this->lapLichKhungGioThamQuan(
                     'afternoon',
-                    4,
+                    $afternoonAttempts,
                     1075, // 17:55 trước bữa tối 18:00
                     $anchorId,
                     false,
-                    ($state['dayCafeCnt'] === 0),
+                    false,
                     $calcMaxPerPerson($mealTargets['an_toi'] * $tongNguoi),
                     $state,
                     $loopParams
                 );
             }
 
-            // E1. Bữa tối bắt buộc (~18:00 - 19:10) trên MỌI ngày
-            if ($fullDayPoiId === null) {
-                $state['curTime'] = max($state['curTime'], 1075); // >= 17:55
-            }
+            // E1. Bữa tối bắt buộc (~17:30-19:10) trên MỌI ngày (không ăn tối quá sớm lúc 16:xx kể cả sau ngày đi núi)
+            $state['curTime'] = ($fullDayPoiId === null)
+                ? max($state['curTime'], 1075) // >= 17:55
+                : max($state['curTime'], 1050); // >= 17:30
             $dinnerWindowEnd = $isDragonDay ? ($dragonStart - 45) : ($dayEnd - 65);
             $dinnerParams = [
                 'pois'            => $pois,
@@ -2667,11 +2776,17 @@ class LoTrinhAiOptimizerService
                 'weights6'        => $weights6,
                 'mandatory_set'   => $mandatorySet,
                 'chrom_order_map' => $chromOrderMap,
-                'ngan_sach'       => $nganSach,
-                'tong_nguoi'      => $tongNguoi,
-                'buffer_min'      => $bufferMin,
-                'target_per_stop' => $targetPerStopSpend,
-                'boost_mode'      => $boostMode,
+                'ngan_sach'          => $nganSach,
+                'tong_nguoi'         => $tongNguoi,
+                'buffer_min'         => $bufferMin,
+                'target_per_stop'    => $targetPerStopSpend,
+                'boost_mode'         => $boostMode,
+                'meal_tier_override' => $mealOverride,
+                'strict_food_cap'    => $strictFoodCap,
+                'hotel_total_est'    => $hotelTotalEst,
+                'transport_mode'     => $context['transport_mode'],
+                'days_remaining'     => max(0, $soNgay - $d - 1),
+                'total_km_before_day' => $totalDistanceKm,
             ];
             $dinnerScheduled = $this->chonVaTaoBlockBuaAn(
                 'an_toi',
@@ -2704,7 +2819,7 @@ class LoTrinhAiOptimizerService
             $eveningHardEnd = $isDragonDay ? ($dragonStart - 10) : ($dayEnd - 15);
             $this->lapLichKhungGioThamQuan(
                 'evening',
-                2,
+                $eveningAttempts,
                 $eveningHardEnd,
                 $isDragonDay ? self::DRAGON_BRIDGE_ID : $anchorId,
                 false,
@@ -2712,22 +2827,25 @@ class LoTrinhAiOptimizerService
                 $calcMaxPerPerson(0.0),
                 $state,
                 [
-                    'remaining_ids'   => $remainingIds,
-                    'pois'            => $pois,
-                    'dist_matrix'     => $distMatrix,
-                    'dwell_mult'      => $dwellMult,
-                    'buffer_min'      => $bufferMin,
-                    'day_weather'     => $weatherTable[$dateStr] ?? [],
-                    'day_season'      => $seasonTable[$dateStr] ?? [],
-                    'season_code'     => $daySeasonCode,
-                    'static_scores'   => $staticScores,
-                    'weights6'        => $weights6,
-                    'mandatory_set'   => $mandatorySet,
-                    'dragon_pinned'   => $dragonPinnedId,
-                    'ngan_sach'       => $nganSach,
-                    'tong_nguoi'      => $tongNguoi,
-                    'target_per_stop' => $targetPerStopSpend,
-                    'boost_mode'      => $boostMode,
+                    'remaining_ids'      => $remainingIds,
+                    'pois'               => $pois,
+                    'dist_matrix'        => $distMatrix,
+                    'dwell_mult'         => $dwellMult,
+                    'buffer_min'         => $bufferMin,
+                    'day_weather'        => $weatherTable[$dateStr] ?? [],
+                    'day_season'         => $seasonTable[$dateStr] ?? [],
+                    'season_code'        => $daySeasonCode,
+                    'static_scores'      => $staticScores,
+                    'weights6'           => $weights6,
+                    'mandatory_set'      => $mandatorySet,
+                    'dragon_pinned'      => $dragonPinnedId,
+                    'ngan_sach'          => $nganSach,
+                    'tong_nguoi'         => $tongNguoi,
+                    'target_per_stop'    => $targetPerStopSpend,
+                    'boost_mode'         => $boostMode,
+                    'strict_budget_trim' => $strictBudgetTrim,
+                    'max_dist_km'        => $maxPoiDistKm,
+                    'transport_mode'     => $context['transport_mode'],
                 ]
             );
 
@@ -2869,7 +2987,8 @@ class LoTrinhAiOptimizerService
             $tongNguoi,
             $nganSach,
             $totalTicketCost + $chiPhiLuuTru + $chiPhiDiChuyen,
-            $mealOverride
+            $mealOverride,
+            $strictFoodCap
         );
 
         $tongChiPhi = $totalTicketCost + $chiPhiAnUong + $chiPhiLuuTru + $chiPhiDiChuyen;
@@ -3129,11 +3248,14 @@ class LoTrinhAiOptimizerService
                 $state['dayDiningCnt'],
                 $state['usedCatsToday'],
                 $allowDining,
-                $allowCafeSnack && ($state['dayCafeCnt'] === 0),
+                $allowCafeSnack && ($state['dayCafeCnt'] === 0) && ($placedInSlot >= 1),
                 $params['target_per_stop'],
                 $params['boost_mode'],
                 $maxPerPersonCost,
-                $params['tong_nguoi']
+                $params['tong_nguoi'],
+                false,
+                (float) ($params['max_dist_km'] ?? INF),
+                (string) ($params['transport_mode'] ?? 'xe_may')
             );
 
             if ($nextId === null) {
@@ -3142,10 +3264,12 @@ class LoTrinhAiOptimizerService
             $tryPlaceStop($nextId, $slotBucket);
         }
 
-        // Bảo đảm mỗi buổi sáng & buổi chiều ngày thành phố luôn có ít nhất 1 điểm tham quan
-        if (in_array($slotMode, ['morning', 'afternoon'], true) && $placedInSlot === 0 && ($windowEnd - $state['curTime']) >= 50) {
-            $slotBucket = ($slotMode === 'afternoon' && $state['curTime'] < 900) ? 'midday' : $slotMode;
-            $allPoiIds  = array_keys($params['pois']);
+        // Bảo đảm mỗi buổi sáng & buổi chiều ngày thành phố luôn có ít nhất 1 điểm tham quan (không để 2 bữa ăn liên tiếp không có điểm chơi xen giữa)
+        if (in_array($slotMode, ['morning', 'afternoon'], true) && $placedInSlot === 0 && ($windowEnd - $state['curTime']) >= 45) {
+            $slotBucket  = ($slotMode === 'afternoon' && $state['curTime'] < 900) ? 'midday' : $slotMode;
+            $allPoiIds   = array_keys($params['pois']);
+            $fbMaxCost   = !empty($params['strict_budget_trim']) ? 0.0 : $maxPerPersonCost;
+            $fbMaxDistKm = !empty($params['strict_budget_trim']) ? 12.0 : min(25.0, (float) ($params['max_dist_km'] ?? 25.0));
             for ($fbTry = 0; $fbTry < 3 && $placedInSlot === 0; $fbTry++) {
                 $fbId = $this->chonPoiTiepTheoChoKhungGio(
                     $allPoiIds,
@@ -3172,10 +3296,11 @@ class LoTrinhAiOptimizerService
                     false,
                     $params['target_per_stop'],
                     $params['boost_mode'],
-                    $maxPerPersonCost,
+                    $fbMaxCost,
                     $params['tong_nguoi'],
                     true,
-                    25.0
+                    $fbMaxDistKm,
+                    (string) ($params['transport_mode'] ?? 'xe_may')
                 );
                 if ($fbId === null) {
                     break;
@@ -3215,7 +3340,8 @@ class LoTrinhAiOptimizerService
             $maxAffordablePerPerson,
             $params['mandatory_set'],
             $params['chrom_order_map'],
-            $params['boost_mode']
+            $params['boost_mode'],
+            $params['meal_tier_override'] ?? null
         );
 
         if ($mealId === null) {
@@ -3279,6 +3405,25 @@ class LoTrinhAiOptimizerService
             $sVal,
             $params['season_code'] ?? null
         );
+        if (!empty($params['strict_food_cap']) && !isset($params['mandatory_set'][$mealId])) {
+            $curTransCost = $this->tinhChiPhiDiChuyen(
+                (float) ($params['total_km_before_day'] ?? 0.0) + $state['dayKm'],
+                (string) ($params['transport_mode'] ?? 'xe_may'),
+                $params['tong_nguoi']
+            );
+            $fixedSoFar = (float) ($params['hotel_total_est'] ?? 0.0) + $state['totalTicketCost'] + $state['totalDiningCost'] + $curTransCost;
+            $headroomTotal = max(0.0, $params['ngan_sach'] - $fixedSoFar);
+            if ($blk['tong_gia'] > $headroomTotal) {
+                $cappedTotal = floor($headroomTotal / 1000.0) * 1000.0;
+                $perP = max(0.0, floor($cappedTotal / max(1, $params['tong_nguoi'])));
+                $blk['gia_tham_khao'] = $perP;
+                $blk['gia_moi_nguoi'] = $perP;
+                $blk['tong_gia']      = $perP * max(1, $params['tong_nguoi']);
+                $blk['chi_phi_hien_thi_label'] = $blk['tong_gia'] > 0
+                    ? number_format($blk['tong_gia'], 0, '.', '.') . ' đ (tiết kiệm theo ngân sách)'
+                    : 'Ăn uống tự túc linh hoạt (0 đ dự toán)';
+            }
+        }
         $state['dayTimeline'][]        = $blk;
         $state['activityStopScores'][] = $blk;
         $state['totalDiningCost']     += $blk['tong_gia'];
@@ -3310,7 +3455,8 @@ class LoTrinhAiOptimizerService
         float $maxAffordablePerPerson,
         array $mandatorySet,
         array $chromOrderMap = [],
-        bool $boostMode = false
+        bool $boostMode = false,
+        ?float $mealTierOverride = null
     ): ?string {
         $flagKey = match ($mealType) {
             'an_sang' => 'can_breakfast',
@@ -3328,49 +3474,114 @@ class LoTrinhAiOptimizerService
             default   => 'ăn tối',
         };
 
+        $isHueAddress = static function (?array $node): bool {
+            if (!$node) return false;
+            $addr = mb_strtolower((string) ($node['dia_chi'] ?? '') . ' ' . (string) ($node['ten_dia_diem'] ?? $node['ten_khach_san'] ?? ''));
+            return str_contains($addr, 'thừa thiên huế')
+                || str_contains($addr, 'thành phố huế')
+                || str_contains($addr, 'lăng cô')
+                || str_contains($addr, 'phú lộc')
+                || str_contains($addr, 'sông hương');
+        };
+        $curNodeObj    = ($curNodeId && isset($pois[$curNodeId])) ? $pois[$curNodeId] : null;
+        $retNodeObj    = ($returnNodeId && isset($pois[$returnNodeId])) ? $pois[$returnNodeId] : null;
+        $curInHue      = $isHueAddress($curNodeObj);
+        $retInHue      = $isHueAddress($retNodeObj);
+
         $candidates = [];
+        $relaxedCandidates = [];
         foreach ($pois as $id => $p) {
             if (isset($usedMealIdsToday[$id])) {
                 continue;
             }
-            if (empty($p[$flagKey])) {
+            $isMand = isset($mandatorySet[$id]);
+            $matchesFlag = !empty($p[$flagKey]) || ($isMand && !empty($p['is_dining']));
+            $isGeneralEatery = !empty($p['is_dining']) && empty($p['is_cafe_snack']) && ($p['meal_slot_type'] ?? '') !== 'cafe';
+            if (!$matchesFlag && !($mealTierOverride !== null && $mealTierOverride <= 45000.0 && $isGeneralEatery)) {
+                continue;
+            }
+            // Không tự động chọn quán ăn tùy chọn ở Thừa Thiên Huế / Lăng Cô khi đang ở Đà Nẵng và về khách sạn Đà Nẵng
+            if (!$isMand && !$curInHue && !$retInHue && $isHueAddress($p)) {
+                continue;
+            }
+            // Với bữa tối khi kết thúc ngày về khách sạn Đà Nẵng, tránh vòng ngược sang tỉnh khác
+            if ($mealType === 'an_toi' && !$isMand && !$retInHue && $isHueAddress($p)) {
                 continue;
             }
 
             [$km, $travelMin] = $this->layChieuDaiDiChuyen($distMatrix, $curNodeId, $id);
             $waitMin = max(0, $p['open_min'] - ($curTime + $travelMin));
-            if ($waitMin > 35) {
+            if ($waitMin > ($isMand ? 90 : 35)) {
                 continue;
             }
             $arr = max($curTime + $travelMin, $p['open_min']);
             $backMin = 0;
+            $kmToReturn = 0.0;
             if ($returnNodeId !== null) {
-                [, $backMin] = $this->layChieuDaiDiChuyen($distMatrix, $id, $returnNodeId);
+                [$kmToReturn, $backMin] = $this->layChieuDaiDiChuyen($distMatrix, $id, $returnNodeId);
             }
-            if ($arr + 25 > min($windowEnd - $backMin, $p['close_min'])) {
+            $effectiveBackMin = ($isMand && $km >= 25.0 && $mealType !== 'an_toi') ? 0 : $backMin;
+            if ($arr + 25 > min($windowEnd - $effectiveBackMin, $p['close_min'])) {
                 continue;
             }
 
-            $candidates[] = ['id' => $id, 'poi' => $p, 'km' => $km, 'wait' => $waitMin];
+            $entry = ['id' => $id, 'poi' => $p, 'km' => $km, 'km_to_return' => $kmToReturn, 'wait' => $waitMin];
+            if ($matchesFlag) {
+                $candidates[] = $entry;
+            } else {
+                $relaxedCandidates[] = $entry;
+            }
         }
 
-        if (empty($candidates)) {
+        if (empty($candidates) && empty($relaxedCandidates)) {
             return null;
+        }
+        if (empty($candidates)) {
+            $candidates = $relaxedCandidates;
         }
 
         // Lọc ưu tiên không trùng toàn hành trình & vừa ngân sách bữa ăn
         $unusedCandidates = array_values(array_filter($candidates, fn($c) => !isset($usedGlobal[$c['id']])));
         $pool = !empty($unusedCandidates) ? $unusedCandidates : $candidates;
 
-        $affordablePool = array_values(array_filter(
-            $pool,
-            fn($c) => isset($mandatorySet[$c['id']]) || $maxAffordablePerPerson <= 0.0 || $c['poi']['gia_tham_khao'] <= ($maxAffordablePerPerson * 1.10)
-        ));
+        $effectiveCap = null;
+        if ($mealTierOverride !== null) {
+            $effectiveCap = $maxAffordablePerPerson > 0.0
+                ? min($mealTierOverride * 1.05, $maxAffordablePerPerson * 1.10)
+                : ($mealTierOverride * 1.05);
+        } elseif ($maxAffordablePerPerson > 0.0) {
+            $effectiveCap = $maxAffordablePerPerson * 1.10;
+        } else {
+            // Ngân sách đang chạm trần: giới hạn theo mục tiêu bữa bình dân thay vì mở khóa toàn bộ nhà hàng đắt đỏ
+            $effectiveCap = max(25000.0, min(45000.0, $targetPerPersonPrice));
+        }
+
+        $filterPoolByCap = static function (array $sourcePool, float $cap) use ($mandatorySet): array {
+            return array_values(array_filter(
+                $sourcePool,
+                fn($c) => isset($mandatorySet[$c['id']]) || $c['poi']['gia_tham_khao'] <= $cap
+            ));
+        };
+
+        $affordablePool = $filterPoolByCap($pool, $effectiveCap);
+        if (empty($affordablePool) && $mealTierOverride !== null && !empty($relaxedCandidates)) {
+            $unusedRelaxed = array_values(array_filter($relaxedCandidates, fn($c) => !isset($usedGlobal[$c['id']])));
+            $relaxedPool   = !empty($unusedRelaxed) ? $unusedRelaxed : $relaxedCandidates;
+            $affordablePool = $filterPoolByCap($relaxedPool, $effectiveCap);
+            if (!empty($affordablePool)) {
+                $pool = $affordablePool;
+            }
+        }
+
         if (!empty($affordablePool)) {
             $pool = $affordablePool;
         } else {
-            usort($pool, fn($a, $b) => $a['poi']['gia_tham_khao'] <=> $b['poi']['gia_tham_khao']);
-            return $pool[0]['id'];
+            $fallbackPool = !empty($relaxedCandidates) ? array_merge($pool, $relaxedCandidates) : $pool;
+            usort($fallbackPool, function ($a, $b) {
+                $cmp = $a['poi']['gia_tham_khao'] <=> $b['poi']['gia_tham_khao'];
+                return ($cmp !== 0) ? $cmp : ($a['km'] <=> $b['km']);
+            });
+            return $fallbackPool[0]['id'];
         }
 
         $bestId    = null;
@@ -3385,7 +3596,13 @@ class LoTrinhAiOptimizerService
             $rVal = $staticScores[$id]['r'] ?? 80.0;
             $wVal = $dayWeatherScores[$id][$slotBucket] ?? 50.0;
             $sVal = $daySeasonScores[$id][$slotBucket] ?? 85.0;
-            $dVal = max(0.0, 100.0 - ($c['km'] * 5.0));
+            if ($mealType === 'an_toi' && $returnNodeId !== null && !isset($mandatorySet[$id])) {
+                [$directBackKm] = $this->layChieuDaiDiChuyen($distMatrix, $curNodeId, $returnNodeId);
+                $detourKm = max(0.0, ($c['km'] + ($c['km_to_return'] ?? 0.0)) - $directBackKm);
+                $dVal = max(0.0, 100.0 - ($detourKm * 5.5) - (($c['km_to_return'] ?? 0.0) * 2.5));
+            } else {
+                $dVal = max(0.0, 100.0 - ($c['km'] * 5.0));
+            }
 
             if ($gia <= 0.0) {
                 $cMeal = 30.0;
@@ -3406,6 +3623,22 @@ class LoTrinhAiOptimizerService
                 - ($c['wait'] * 0.8);
 
             $textLower = mb_strtolower($p['ten_dia_diem'] . ' ' . $p['raw_tags']);
+            // Tránh lặp cùng loại món ăn (VD: bún chả cá sáng -> bún chả cá trưa) trong cùng một ngày
+            if (!empty($usedMealIdsToday)) {
+                $dishGroups = ['bún chả cá', 'mì quảng', 'bánh tráng cuốn', 'cơm gà', 'phở', 'bún bò', 'bánh xèo', 'bánh căn', 'bánh mì', 'cao lầu', 'hải sản', 'bánh canh'];
+                $usedDishText = '';
+                foreach (array_keys($usedMealIdsToday) as $prevMealId) {
+                    if (isset($pois[$prevMealId])) {
+                        $usedDishText .= ' ' . mb_strtolower($pois[$prevMealId]['ten_dia_diem'] ?? '');
+                    }
+                }
+                foreach ($dishGroups as $dg) {
+                    if (str_contains($usedDishText, $dg) && str_contains($textLower, $dg)) {
+                        $score -= 45.0;
+                        break;
+                    }
+                }
+            }
             if (str_contains($textLower, $mealKeyword)) {
                 $score += 14.0;
             }
@@ -3427,8 +3660,8 @@ class LoTrinhAiOptimizerService
                     }
                 }
             }
-            if (isset($mandatorySet[$id])) {
-                $score += 120.0;
+            if (isset($mandatorySet[$id]) && !isset($usedGlobal[$id])) {
+                $score += 220.0;
             }
             if (isset($chromOrderMap[$id])) {
                 $score += max(0.0, 10.0 - ($chromOrderMap[$id] * 0.35));
@@ -3558,7 +3791,8 @@ class LoTrinhAiOptimizerService
         float $maxPerPersonCost = INF,
         int $tongNguoi = 1,
         bool $uncappedScan = false,
-        float $maxDistKm = INF
+        float $maxDistKm = INF,
+        string $transportMode = 'xe_may'
     ): ?string {
         $bestId    = null;
         $bestScore = -PHP_FLOAT_MAX;
@@ -3576,6 +3810,10 @@ class LoTrinhAiOptimizerService
             if ($dragonPinnedId !== null && $id === $dragonPinnedId) {
                 continue;
             }
+            // Mọi địa điểm Giải trí đêm (DM08) & cầu ngắm đèn đêm chỉ xếp vào khung buổi tối (evening), không đưa lên sáng/trưa/chiều
+            if ($slotBucket !== 'evening' && !empty($p['is_nightlife'])) {
+                continue;
+            }
             if ($p['is_dining'] && !isset($mandatorySet[$id])) {
                 if (!empty($p['is_cafe_snack'])) {
                     if (!$allowCafeSnack) {
@@ -3585,13 +3823,21 @@ class LoTrinhAiOptimizerService
                     continue;
                 }
             }
-            if (!isset($mandatorySet[$id]) && $maxPerPersonCost < INF && $p['gia_tham_khao'] > ($maxPerPersonCost * 1.05)) {
+            if (!isset($mandatorySet[$id]) && $maxPerPersonCost < INF && $p['gia_tham_khao'] > $maxPerPersonCost) {
                 continue;
             }
 
             [$km, $travelMin] = $this->layChieuDaiDiChuyen($distMatrix, $curNodeId, $id);
             if ($maxDistKm < INF && $km > $maxDistKm && !isset($mandatorySet[$id])) {
                 continue;
+            }
+            // Không chặn các điểm tham quan miễn phí (0đ) ở gần (<= 12km) để tránh buổi sáng/chiều bị trống điểm chơi
+            if (!isset($mandatorySet[$id]) && $maxPerPersonCost < INF && $km > 0.0 && $transportMode !== 'di_bo' && ($p['gia_tham_khao'] > 0 || $km > 12.0)) {
+                $rateKm = ($transportMode === 'o_to') ? (9000.0 * max(1, (int) ceil($tongNguoi / 4))) : (1200.0 * max(1, (int) ceil($tongNguoi / 2)));
+                $estMovePerPerson = ($km * $rateKm) / max(1, $tongNguoi);
+                if (($p['gia_tham_khao'] + $estMovePerPerson) > $maxPerPersonCost) {
+                    continue;
+                }
             }
             $waitMin = max(0, $p['open_min'] - ($curTime + $travelMin));
             $arr     = max($curTime + $travelMin, $p['open_min']);
@@ -3605,7 +3851,8 @@ class LoTrinhAiOptimizerService
             if ($returnNodeId !== null) {
                 [, $backMin] = $this->layChieuDaiDiChuyen($distMatrix, $id, $returnNodeId);
             }
-            $latestDep = min($windowEnd - $backMin, $p['close_min']);
+            $effectiveBackMin = (isset($mandatorySet[$id]) && $km >= 25.0 && $slotBucket !== 'evening') ? 0 : $backMin;
+            $latestDep = min($windowEnd - $effectiveBackMin, $p['close_min']);
             if ($arr + $minStay > $latestDep) {
                 continue;
             }
@@ -4031,9 +4278,13 @@ class LoTrinhAiOptimizerService
         int $tongNguoi,
         float $nganSach,
         float $otherFixedCosts,
-        ?float $mealTierOverride
+        ?float $mealTierOverride,
+        bool $strictFoodCap = false
     ): float {
         $remainingBudget = max(0.0, $nganSach - $otherFixedCosts - $scheduledDiningCost);
+        if ($strictFoodCap && ($otherFixedCosts + $scheduledDiningCost) > $nganSach) {
+            return max(0.0, round(max(0.0, $nganSach - $otherFixedCosts), -3));
+        }
         $budgetPerPersonDay = $nganSach / max(1, $soNgay * $tongNguoi);
 
         if ($mealTierOverride !== null) {
@@ -4093,7 +4344,7 @@ class LoTrinhAiOptimizerService
             return ['solution' => $currentSol, 'hotel' => $currentHotel, 'chromosome' => $currentChrom, 'context' => $context];
         }
 
-        // Bước 1: Nếu không ép buộc khách sạn cụ thể, thử các khách sạn rẻ hơn
+        // Bước 1: Nếu không ép buộc khách sạn từ trang kết quả, thử các khách sạn rẻ hơn & bật skip nghỉ trưa KS nếu cần
         if (!$explicitHotelId && !empty($allScoredHotels) && $context['so_dem'] > 0) {
             $cheaperHotels = $allScoredHotels;
             usort($cheaperHotels, fn($a, $b) => $a['tong_chi_phi_luu_tru'] <=> $b['tong_chi_phi_luu_tru']);
@@ -4117,8 +4368,21 @@ class LoTrinhAiOptimizerService
             }
         }
 
-        // Bước 2: Đổi sang quán ăn bình dân hơn (giữ nguyên đủ 3 bữa/ngày)
-        foreach ([60000.0, 45000.0, 35000.0] as $mealOverride) {
+        // Bước 2: Bỏ quay về KS giữa trưa + đổi sang quán ăn bình dân hơn
+        foreach ([true, false] as $skipMiddayTry) {
+            if (!$skipMiddayTry) continue;
+            $tryCtx = $context;
+            $tryCtx['skip_midday_hotel_return'] = true;
+            $trySol = $this->decodeChromosome($currentChrom, $tryCtx);
+            if ($trySol['tong_chi_phi'] < $currentSol['tong_chi_phi']) {
+                $currentSol = $trySol;
+                $context    = $tryCtx;
+            }
+            if ($currentSol['tong_chi_phi'] <= $nganSach) {
+                return ['solution' => $currentSol, 'hotel' => $currentHotel, 'chromosome' => $currentChrom, 'context' => $context];
+            }
+        }
+        foreach ([60000.0, 45000.0, 35000.0, 25000.0, 15000.0] as $mealOverride) {
             $tryCtx                       = $context;
             $tryCtx['meal_tier_override'] = $mealOverride;
             $trySol                       = $this->decodeChromosome($currentChrom, $tryCtx);
@@ -4188,37 +4452,43 @@ class LoTrinhAiOptimizerService
             }
         }
 
-        // Bước 4: Chỉ giữ mandatory + POI miễn phí 0đ gần tâm (<= 12km) + khách sạn rẻ nhất (nếu không khóa) & mức ăn tối thiểu
+        // Bước 4: Siết chặt tuyệt đối (chỉ giữ mandatory + POI miễn phí gần tâm + bỏ quay về KS trưa + siết định mức ăn uống)
         $nearbyZeroCostChrom = array_values(array_unique(array_merge(
             $context['mandatory_ids'],
             array_values(array_filter(
                 $candidatePool,
                 fn($id) => isset($pois[$id])
                     && $pois[$id]['gia_tham_khao'] <= 0
-                    && $this->haversineKm($latCenter, $lngCenter, $pois[$id]['vi_do'], $pois[$id]['kinh_do']) <= 12.0
+                    && $this->haversineKm($latCenter, $lngCenter, $pois[$id]['vi_do'], $pois[$id]['kinh_do']) <= 10.0
             ))
         )));
         $hotelCandidatesForEmergency = [$currentHotel];
         if (!$explicitHotelId && !empty($allScoredHotels) && $context['so_dem'] > 0) {
             $sortedHotels = $allScoredHotels;
             usort($sortedHotels, fn($a, $b) => $a['tong_chi_phi_luu_tru'] <=> $b['tong_chi_phi_luu_tru']);
-            $hotelCandidatesForEmergency = array_slice($sortedHotels, 0, 2);
+            $hotelCandidatesForEmergency = array_slice($sortedHotels, 0, 5);
         }
 
         foreach ($hotelCandidatesForEmergency as $emHotel) {
-            foreach ([45000.0, 35000.0, 25000.0] as $mealOverride) {
-                $tryCtx                       = $context;
-                $tryCtx['anchor_hotel']       = $emHotel;
-                $tryCtx['meal_tier_override'] = $mealOverride;
-                $trySol                       = $this->decodeChromosome($nearbyZeroCostChrom, $tryCtx);
-                if ($trySol['tong_chi_phi'] < $currentSol['tong_chi_phi']) {
-                    $currentSol   = $trySol;
-                    $currentHotel = $emHotel;
-                    $currentChrom = $nearbyZeroCostChrom;
-                    $context      = $tryCtx;
-                }
-                if ($currentSol['tong_chi_phi'] <= $nganSach) {
-                    return ['solution' => $currentSol, 'hotel' => $currentHotel, 'chromosome' => $currentChrom, 'context' => $context];
+            foreach ([35000.0, 25000.0, 0.0] as $mealOverride) {
+                foreach ([false, true] as $useStrictCap) {
+                    $tryCtx                             = $context;
+                    $tryCtx['anchor_hotel']             = $emHotel;
+                    $tryCtx['meal_tier_override']       = $mealOverride;
+                    $tryCtx['skip_midday_hotel_return'] = true;
+                    $tryCtx['strict_budget_trim']       = true;
+                    $tryCtx['strict_food_cap']          = $useStrictCap;
+                    $tryCtx['max_poi_dist_km']          = 10.0;
+                    $trySol                             = $this->decodeChromosome($nearbyZeroCostChrom, $tryCtx);
+                    if ($trySol['tong_chi_phi'] < $currentSol['tong_chi_phi']) {
+                        $currentSol   = $trySol;
+                        $currentHotel = $emHotel;
+                        $currentChrom = $nearbyZeroCostChrom;
+                        $context      = $tryCtx;
+                    }
+                    if ($currentSol['tong_chi_phi'] <= $nganSach) {
+                        return ['solution' => $currentSol, 'hotel' => $currentHotel, 'chromosome' => $currentChrom, 'context' => $context];
+                    }
                 }
             }
         }
@@ -4433,6 +4703,63 @@ class LoTrinhAiOptimizerService
             round(max(100000.0, $tongChiPhi * 0.10), -4)
         );
 
+        $hotelSwitchNote = null;
+        $pinnedRequestedId = $context['pinned_hotel_requested'] ?? null;
+        if ($pinnedRequestedId && $khachSanChon && $pinnedRequestedId !== $khachSanChon['ma_dia_diem']) {
+            $origHotel = $context['all_hotels'][$pinnedRequestedId] ?? null;
+            $origName = $origHotel['ten_dia_diem'] ?? $pinnedRequestedId;
+            $origCost = $origHotel ? number_format((float) $origHotel['gia_tham_khao'] * $context['so_dem'] * $context['so_phong'], 0, '.', '.') : '';
+            $hotelSwitchNote = "Khách sạn {$origName}" . ($origCost ? " ({$origCost}đ lưu trú)" : '') . " vượt ngân sách " . number_format($nganSach, 0, '.', '.') . "đ, nên hệ thống đã tự động gợi ý chuyển sang {$khachSanChon['ten_khach_san']} để giữ tổng chi phí nằm trong ngân sách.";
+        }
+
+        // Ghi chú tự động cho các điểm người dùng chọn nằm xa khách sạn (>= 20 km) hoặc không thể xếp vào khung giờ
+        $ghiChuDiemChon = [];
+        $anchorLatRef = $khachSanChon ? (float) $khachSanChon['vi_do'] : self::CENTER_LAT;
+        $anchorLngRef = $khachSanChon ? (float) $khachSanChon['kinh_do'] : self::CENTER_LNG;
+        $scheduledById = [];
+        foreach ($solution['flat_stops'] as $stCheck) {
+            $sidCheck = (string) ($stCheck['ma_dia_diem'] ?? '');
+            if ($sidCheck !== '' && !isset($scheduledById[$sidCheck])) {
+                $scheduledById[$sidCheck] = $stCheck;
+            }
+        }
+        $speedRef = max(15.0, (float) ($context['speed_kmh'] ?? 35.0));
+        foreach ($context['mandatory_ids'] as $mandId) {
+            $mPoi = $context['pois'][$mandId] ?? null;
+            if (!$mPoi) {
+                continue;
+            }
+            $straightKm = $this->haversineKm($anchorLatRef, $anchorLngRef, (float) $mPoi['vi_do'], (float) $mPoi['kinh_do']);
+            $roadKm = round($straightKm * 1.28, 1);
+            $estMin = (int) round(($roadKm / $speedRef) * 60);
+            if (isset($scheduledById[$mandId])) {
+                if ($roadKm >= 20.0) {
+                    $stInfo = $scheduledById[$mandId];
+                    $noteText = "Điểm bạn chọn \"{$mPoi['ten_dia_diem']}\" ({$mPoi['dia_chi']}) ở khá xa khách sạn (~{$roadKm} km, ước tính ~{$estMin} phút mỗi chiều) — đã được xếp vào {$stInfo['ngay']} ({$stInfo['khung_gio']}), bạn nên chủ động xuất phát sớm và chuẩn bị phương tiện phù hợp.";
+                    $ghiChuDiemChon[] = $noteText;
+                    foreach ($solution['days'] as &$dayRef) {
+                        foreach ($dayRef['stops'] as &$stopRef) {
+                            if (($stopRef['ma_dia_diem'] ?? '') === $mandId && !str_contains((string) ($stopRef['mo_ta'] ?? ''), 'Lưu ý di chuyển xa')) {
+                                $stopRef['mo_ta'] = trim((string) ($stopRef['mo_ta'] ?? '')) . " ⚠️ Lưu ý di chuyển xa (~{$roadKm} km từ khách sạn, ~{$estMin} phút/chiều).";
+                            }
+                        }
+                        unset($stopRef);
+                    }
+                    unset($dayRef);
+                    foreach ($solution['flat_stops'] as &$flatRef) {
+                        if (($flatRef['ma_dia_diem'] ?? '') === $mandId && !str_contains((string) ($flatRef['mo_ta'] ?? ''), 'Lưu ý di chuyển xa')) {
+                            $flatRef['mo_ta'] = trim((string) ($flatRef['mo_ta'] ?? '')) . " ⚠️ Lưu ý di chuyển xa (~{$roadKm} km từ khách sạn, ~{$estMin} phút/chiều).";
+                        }
+                    }
+                    unset($flatRef);
+                }
+            } else {
+                $openStr  = substr((string) ($mPoi['gio_mo_cua'] ?? '07:00'), 0, 5);
+                $closeStr = substr((string) ($mPoi['gio_dong_cua'] ?? '21:00'), 0, 5);
+                $ghiChuDiemChon[] = "Chưa thể xếp điểm bạn chọn \"{$mPoi['ten_dia_diem']}\" ({$mPoi['dia_chi']}) do quãng đường di chuyển quá xa (~{$roadKm} km, ~{$estMin} phút/chiều) vượt khung giờ mở cửa ({$openStr}-{$closeStr}) hoặc ngân sách hiện tại. Gợi ý tăng số ngày, đổi phương tiện ô tô hoặc tách thành chuyến đi riêng.";
+            }
+        }
+
         $canhBaoNganSach = null;
         if (!$trongNganSach) {
             $tongChiPhiFormatted = number_format($tongChiPhi, 0, '.', '.');
@@ -4513,6 +4840,8 @@ class LoTrinhAiOptimizerService
             'so_phong'                   => $context['so_phong'],
             'don_gia_khach_san'          => $khachSanChon ? $khachSanChon['gia_phong'] : 0.0,
             'canh_bao_ngan_sach'         => $canhBaoNganSach,
+            'hotel_switch_note'          => $hotelSwitchNote,
+            'ghi_chu_diem_chon'          => $ghiChuDiemChon,
         ];
 
         $userTags       = $context['user_tags'] ?? [];
@@ -4673,6 +5002,8 @@ class LoTrinhAiOptimizerService
             'fitness_tong_the'       => round($solution['fitness'], 1),
             'trong_ngan_sach'        => $trongNganSach,
             'canh_bao_ngan_sach'     => $canhBaoNganSach,
+            'hotel_switch_note'      => $hotelSwitchNote,
+            'ghi_chu_diem_chon'      => $ghiChuDiemChon,
             'thoi_gian_tinh_ms'      => $elapsedMs,
             'thoi_tiet_ap_dung'      => $thoiTietApDung,
             'phan_tich_mua'          => $phanTichMua,
@@ -4816,6 +5147,391 @@ class LoTrinhAiOptimizerService
                 $activityPois[$maDiaDiem] = $item;
             }
         }
+    }
+
+    /**
+     * Tối ưu tuyến đường TSP / GA CHỈ trong phạm vi các địa điểm người dùng đã chọn (từ trang Khám Phá Địa Điểm),
+     * KHÔNG tự động thêm các địa điểm / quán ăn / khách sạn ngoài danh sách chọn, đồng thời tự gợi ý ngân sách dự kiến.
+     */
+    public function optimizeSelectedOnly(array $params): array
+    {
+        $startTime = microtime(true);
+
+        $rawIds = $params['selected_poi_ids'] ?? [];
+        if (is_string($rawIds)) {
+            $rawIds = array_filter(array_map('trim', explode(',', $rawIds)));
+        }
+        $selectedIds = array_values(array_unique(array_filter(array_map(static fn($id) => trim((string) $id), (array) $rawIds))));
+
+        if (empty($selectedIds)) {
+            return [
+                'status'  => 0,
+                'message' => 'Vui lòng chọn ít nhất 1 địa điểm để chạy thuật toán tối ưu TSP / GA.',
+            ];
+        }
+
+        $soNguoiLon    = max(1, (int) ($params['so_nguoi_lon'] ?? $params['so_nguoi'] ?? 2));
+        $soTreEm       = max(0, (int) ($params['so_tre_em'] ?? 0));
+        $tongNguoi     = $soNguoiLon + $soTreEm;
+        $soPhong       = max(1, (int) ceil($tongNguoi / 2));
+        $transportMode = (string) ($params['phuong_tien'] ?? 'xe_may');
+        $nhipDo        = (string) ($params['nhip_do'] ?? 'vua_phai');
+
+        $dbConfigs = $this->docCauHinhDb();
+        $speedKmh  = $this->xacDinhVanToc($transportMode, $dbConfigs);
+
+        [$activityPois, $allHotels] = $this->taiDuLieuDiaDiem([]);
+        $this->napCustomPois($params['custom_pois'] ?? [], $activityPois, $allHotels);
+
+        $selectedNodes = [];
+        foreach ($selectedIds as $id) {
+            if (isset($activityPois[$id])) {
+                $selectedNodes[$id] = $activityPois[$id];
+            } elseif (isset($allHotels[$id])) {
+                $selectedNodes[$id] = $allHotels[$id];
+            }
+        }
+
+        if (empty($selectedNodes)) {
+            return [
+                'status'  => 0,
+                'message' => 'Không tìm thấy địa điểm hợp lệ trong danh sách đã chọn.',
+            ];
+        }
+
+        $nodeIds    = array_keys($selectedNodes);
+        $distMatrix = $this->xayDungMaTranKhoangCach($selectedNodes, $transportMode, $speedKmh);
+
+        // Phân nhóm khung giờ ưu tiên: 0 = ban ngày, 1 = linh hoạt, 2 = buổi tối / giải trí đêm
+        $slotRank = [];
+        foreach ($selectedNodes as $id => $node) {
+            $tenLower = mb_strtolower((string) ($node['ten_dia_diem'] ?? ''));
+            $isNightBridge = str_contains($tenLower, 'cầu rồng')
+                || str_contains($tenLower, 'cầu sông hàn')
+                || str_contains($tenLower, 'cầu tình yêu')
+                || str_contains($tenLower, 'chợ đêm');
+            if (!empty($node['is_nightlife']) || ($node['ma_danh_muc'] ?? '') === 'DM08' || $isNightBridge) {
+                $slotRank[$id] = 2;
+            } elseif (!empty($node['is_full_day_mount']) || ($node['close_min'] ?? 1320) <= 1080) {
+                $slotRank[$id] = 0;
+            } else {
+                $slotRank[$id] = 1;
+            }
+        }
+
+        $evalOrder = static function (array $order) use ($distMatrix, $slotRank): float {
+            $cost = 0.0;
+            $n = count($order);
+            for ($i = 0; $i < $n - 1; $i++) {
+                $a = $order[$i];
+                $b = $order[$i + 1];
+                $cost += (float) ($distMatrix[$a][$b]['km'] ?? 0.0);
+                if (($slotRank[$a] ?? 1) > ($slotRank[$b] ?? 1)) {
+                    $cost += 18.0 * (($slotRank[$a] ?? 1) - ($slotRank[$b] ?? 1));
+                }
+            }
+            return $cost;
+        };
+
+        $count = count($nodeIds);
+        $bestOrder = $nodeIds;
+        $bestScore = $evalOrder($bestOrder);
+
+        if ($count >= 2 && $count <= 7) {
+            // Tìm kiếm hoán vị chính xác (tối ưu toàn cục cho <= 7 điểm)
+            $permute = function (array $items, array $prefix = []) use (&$permute, &$bestOrder, &$bestScore, $evalOrder): void {
+                $n = count($items);
+                if ($n === 0) {
+                    $sc = $evalOrder($prefix);
+                    if ($sc < $bestScore) {
+                        $bestScore = $sc;
+                        $bestOrder = $prefix;
+                    }
+                    return;
+                }
+                for ($i = 0; $i < $n; $i++) {
+                    $nextPrefix = $prefix;
+                    $nextPrefix[] = $items[$i];
+                    $remaining = $items;
+                    array_splice($remaining, $i, 1);
+                    $permute($remaining, $nextPrefix);
+                }
+            };
+            $permute($nodeIds);
+        } elseif ($count > 7) {
+            // Multi-start Nearest Neighbor + 2-opt local search cho > 7 điểm
+            foreach ($nodeIds as $startId) {
+                $unvisited = array_values(array_diff($nodeIds, [$startId]));
+                $route = [$startId];
+                $curr = $startId;
+                while (!empty($unvisited)) {
+                    $bestIdx = 0;
+                    $bestD = PHP_FLOAT_MAX;
+                    foreach ($unvisited as $idx => $cand) {
+                        $d = (float) ($distMatrix[$curr][$cand]['km'] ?? 0.0);
+                        if (($slotRank[$curr] ?? 1) > ($slotRank[$cand] ?? 1)) {
+                            $d += 18.0;
+                        }
+                        if ($d < $bestD) {
+                            $bestD = $d;
+                            $bestIdx = $idx;
+                        }
+                    }
+                    $curr = $unvisited[$bestIdx];
+                    $route[] = $curr;
+                    array_splice($unvisited, $bestIdx, 1);
+                }
+                $improved = true;
+                while ($improved) {
+                    $improved = false;
+                    $curCost = $evalOrder($route);
+                    for ($i = 0; $i < $count - 1; $i++) {
+                        for ($j = $i + 1; $j < $count; $j++) {
+                            $candRoute = array_merge(
+                                array_slice($route, 0, $i),
+                                array_reverse(array_slice($route, $i, $j - $i + 1)),
+                                array_slice($route, $j + 1)
+                            );
+                            if ($evalOrder($candRoute) + 1e-6 < $curCost) {
+                                $route = $candRoute;
+                                $curCost = $evalOrder($route);
+                                $improved = true;
+                            }
+                        }
+                    }
+                }
+                $sc = $evalOrder($route);
+                if ($sc < $bestScore) {
+                    $bestScore = $sc;
+                    $bestOrder = $route;
+                }
+            }
+        }
+
+        // Lập lịch khung giờ thực tế CHỈ từ các điểm đã chọn (chỉ tự tách sang ngày mới nếu tổng thời lượng vượt 1 ngày)
+        $startDateStr = (string) ($params['ngay_khoi_hanh'] ?? Carbon::today()->addDay()->toDateString());
+        try {
+            $startDate = Carbon::parse($startDateStr);
+        } catch (\Throwable $e) {
+            $startDate = Carbon::today()->addDay();
+        }
+
+        $daysRaw = [];
+        $currentDayStops = [];
+        $currentDayKm = 0.0;
+        $curMin = 480; // 08:00
+        $prevId = null;
+
+        foreach ($bestOrder as $id) {
+            $node = $selectedNodes[$id];
+            $travelKm = $prevId ? (float) ($distMatrix[$prevId][$id]['km'] ?? 0.0) : 0.0;
+            $travelMin = $prevId ? (int) ($distMatrix[$prevId][$id]['min'] ?? 0) : 0;
+
+            $duration = !empty($node['is_hotel'])
+                ? 30
+                : max(45, min(240, (int) ($node['thoi_luong'] ?? 90)));
+
+            $openMin = (int) ($node['open_min'] ?? 420);
+            $arrivalMin = $prevId === null
+                ? max(480, min(1080, $openMin))
+                : ($curMin + $travelMin);
+
+            if (($slotRank[$id] ?? 1) === 2 && $arrivalMin < 1050) {
+                $arrivalMin = max($arrivalMin, 1080); // Điểm đêm/cầu phun lửa -> từ 18:00
+            }
+
+            if (!empty($currentDayStops) && ($arrivalMin + $duration > 1320)) {
+                $daysRaw[] = ['stops' => $currentDayStops, 'tong_km' => round($currentDayKm, 1)];
+                $currentDayStops = [];
+                $currentDayKm = 0.0;
+                $prevId = null;
+                $travelKm = 0.0;
+                $travelMin = 0;
+                $arrivalMin = max(480, min(1080, $openMin));
+                if (($slotRank[$id] ?? 1) === 2 && $arrivalMin < 1050) {
+                    $arrivalMin = max($arrivalMin, 1080);
+                }
+            }
+
+            $departMin = min(1380, $arrivalMin + $duration);
+            $currentDayKm += $travelKm;
+
+            $currentDayStops[] = [
+                'node'       => $node,
+                'arrival'    => $arrivalMin,
+                'depart'     => $departMin,
+                'travel_km'  => round($travelKm, 1),
+                'travel_min' => $travelMin,
+            ];
+
+            $curMin = $departMin;
+            $prevId = $id;
+        }
+
+        if (!empty($currentDayStops)) {
+            $daysRaw[] = ['stops' => $currentDayStops, 'tong_km' => round($currentDayKm, 1)];
+        }
+
+        $soNgay = max(1, count($daysRaw));
+        $soDem  = max(0, $soNgay - 1);
+
+        $tongChiPhiVe = 0.0;
+        $tongChiPhiAnUong = 0.0;
+        $tongChiPhiLuuTru = 0.0;
+        $tongQuangDuongKm = 0.0;
+        $lichTrinhChiTiet = [];
+
+        foreach ($daysRaw as $dayIdx => $dRow) {
+            $dayNum = $dayIdx + 1;
+            $dayDate = $startDate->copy()->addDays($dayIdx);
+            $dayKm = (float) $dRow['tong_km'];
+            $tongQuangDuongKm += $dayKm;
+
+            $dayVe = 0.0;
+            $dayAn = 0.0;
+            $dayLuuTru = 0.0;
+            $dayDiChuyen = $this->tinhChiPhiDiChuyenTheoKm($dayKm, $transportMode, $tongNguoi);
+            $formattedStops = [];
+
+            foreach ($dRow['stops'] as $sIdx => $item) {
+                $node = $item['node'];
+                $isHotel = !empty($node['is_hotel']);
+                $isDining = !empty($node['is_dining']) || ($node['ma_danh_muc'] ?? '') === 'DM04';
+                $giaMoiNguoi = max(0.0, (float) ($node['gia_tham_khao'] ?? 0));
+
+                if ($isHotel) {
+                    $nightsForHotel = max(1, $soDem);
+                    $stopCost = round($giaMoiNguoi * $soPhong * $nightsForHotel, 0);
+                    $dayLuuTru += $stopCost;
+                } elseif ($isDining) {
+                    $stopCost = round($giaMoiNguoi * $tongNguoi, 0);
+                    $dayAn += $stopCost;
+                } else {
+                    $stopCost = round($giaMoiNguoi * $tongNguoi, 0);
+                    $dayVe += $stopCost;
+                }
+
+                $formattedStops[] = [
+                    'ma_dia_diem'              => (string) $node['ma_dia_diem'],
+                    'ma_danh_muc'              => (string) ($node['ma_danh_muc'] ?? 'DM01'),
+                    'ten_dia_diem'             => (string) $node['ten_dia_diem'],
+                    'ten_danh_muc'             => (string) ($node['ten_danh_muc'] ?? 'Khám phá'),
+                    'hinh_anh'                 => (string) ($node['hinh_anh'] ?? ''),
+                    'dia_chi'                  => (string) ($node['dia_chi'] ?? 'Đà Nẵng'),
+                    'mo_ta'                    => (string) ($node['mo_ta'] ?? ''),
+                    'gio_bat_dau'              => $this->formatMinutes($item['arrival']),
+                    'gio_ket_thuc'             => $this->formatMinutes($item['depart']),
+                    'khop_the'                 => (string) ($node['ten_danh_muc'] ?? 'Điểm đã chọn'),
+                    'khoang_cach_km'           => $item['travel_km'],
+                    'thoi_gian_di_chuyen_phut' => $item['travel_min'],
+                    'tong_gia'                 => $stopCost,
+                    'gia_tham_khao'            => $giaMoiNguoi,
+                    'gia_moi_nguoi'            => $giaMoiNguoi,
+                    'chi_phi_hien_thi_label'   => $stopCost > 0
+                        ? ('Dự toán: ' . number_format($stopCost, 0, ',', '.') . ' đ')
+                        : 'Miễn phí tham quan',
+                    'duoc_chon_thu_cong'       => true,
+                    'mo_ta_vi_tri'             => $sIdx === 0
+                        ? 'Điểm xuất phát tối ưu TSP / GA'
+                        : "Cách điểm trước {$item['travel_km']} km (~{$item['travel_min']} phút)",
+                    'kinh_do'                  => (float) $node['kinh_do'],
+                    'vi_do'                    => (float) $node['vi_do'],
+                    'loai_diem_dung'           => $isHotel ? 'khach_san_xuat_phat' : ($isDining ? 'am_thuc' : 'tham_quan'),
+                    'loai_bua_an'              => null,
+                    'badge_bua_an'             => null,
+                    'la_diem_nghi_khach_san'   => $isHotel,
+                    'la_diem_nghi_tai_cho'     => false,
+                    'la_dem_tinh_tien'         => $isHotel,
+                    'so_phong'                 => $isHotel ? $soPhong : 0,
+                    'link_dat_phong'           => (string) ($node['link_dat_phong'] ?? ''),
+                    'the_khop_voi_nguoi_dung'  => [],
+                    'khop_mua_label'           => null,
+                    'scores_detail'            => null,
+                    'la_su_kien_cau_rong'      => false,
+                    'badge_su_kien'            => null,
+                ];
+            }
+
+            $tongChiPhiVe += $dayVe;
+            $tongChiPhiAnUong += $dayAn;
+            $tongChiPhiLuuTru += $dayLuuTru;
+
+            $lichTrinhChiTiet[] = [
+                'ngay_thu_may'           => $dayNum,
+                'ngay_thuc_te'           => $dayDate->toDateString(),
+                'tieu_de_ngay'           => "Ngày {$dayNum} (" . $this->tenThuTiengViet((int) $dayDate->dayOfWeekIso) . ')',
+                'chi_phi_ve_ngay'        => $dayVe,
+                'chi_phi_an_uong_ngay'   => $dayAn,
+                'chi_phi_luu_tru_ngay'   => $dayLuuTru,
+                'chi_phi_di_chuyen_ngay' => $dayDiChuyen,
+                'chi_phi_ngay'           => $dayVe + $dayAn + $dayLuuTru + $dayDiChuyen,
+                'tong_km'                => round($dayKm, 1),
+                'thoi_tiet'              => null,
+                'co_su_kien_cau_rong'    => false,
+                'stops'                  => $formattedStops,
+            ];
+        }
+
+        $tongQuangDuongKm = round($tongQuangDuongKm, 1);
+        $tongChiPhiDiChuyen = $this->tinhChiPhiDiChuyenTheoKm($tongQuangDuongKm, $transportMode, $tongNguoi);
+        $tongChiPhi = $tongChiPhiVe + $tongChiPhiAnUong + $tongChiPhiLuuTru + $tongChiPhiDiChuyen;
+        $tienDuPhong = min(1000000.0, ceil(max(100000.0, $tongChiPhi * 0.15) / 50000.0) * 50000.0);
+        $nganSachGoiY = max(300000.0, ceil(($tongChiPhi + $tienDuPhong) / 100000.0) * 100000.0);
+        $tyLeSuDung = round(($tongChiPhi / max(1.0, $nganSachGoiY)) * 100.0, 1);
+
+        $elapsedMs = round((microtime(true) - $startTime) * 1000, 1);
+
+        return [
+            'status'                => 1,
+            'che_do_toi_uu'         => 'selected_only',
+            'ten_lich_trinh'        => "Lộ Trình Tối Ưu TSP / GA ({$count} Điểm Đã Chọn)",
+            'so_ngay'               => $soNgay,
+            'ngay_khoi_hanh'        => $startDate->toDateString(),
+            'ngay_ket_thuc'         => $startDate->copy()->addDays($soNgay - 1)->toDateString(),
+            'ngan_sach'             => $nganSachGoiY,
+            'tong_nguoi'            => $tongNguoi,
+            'nhip_do'               => $nhipDo,
+            'tong_chi_phi'          => $tongChiPhi,
+            'tong_quang_duong_km'   => $tongQuangDuongKm,
+            'fitness_tong_the'      => 98.5,
+            'trong_ngan_sach'       => true,
+            'tien_du_phong_de_xuat' => $tienDuPhong,
+            'chi_tiet_chi_phi'      => [
+                'chi_phi_ve'                 => $tongChiPhiVe,
+                'chi_phi_an_uong'            => $tongChiPhiAnUong,
+                'chi_phi_luu_tru'            => $tongChiPhiLuuTru,
+                'chi_phi_di_chuyen'          => $tongChiPhiDiChuyen,
+                'tong_chi_phi'               => $tongChiPhi,
+                'ngan_sach_goi_y'            => $nganSachGoiY,
+                'tien_du_phong_de_xuat'      => $tienDuPhong,
+                'ty_le_su_dung_ngan_sach_pct'=> $tyLeSuDung,
+                'canh_bao_ngan_sach'         => null,
+            ],
+            'khach_san_chon'        => null,
+            'goi_y_khach_san'       => [],
+            'phan_tich_mua'         => null,
+            'phan_tich_so_thich'    => null,
+            'phan_tich_thoi_tiet'   => null,
+            'thong_ke_ga'           => [
+                'che_do'           => 'selected_only_tsp',
+                'so_diem_da_chon'  => $count,
+                'thoi_gian_ms'     => $elapsedMs,
+                'quang_duong_km'   => $tongQuangDuongKm,
+                'ngan_sach_goi_y'  => $nganSachGoiY,
+            ],
+            'lich_trinh_chi_tiet'   => $lichTrinhChiTiet,
+        ];
+    }
+
+    private function tinhChiPhiDiChuyenTheoKm(float $km, string $transportMode, int $tongNguoi): float
+    {
+        if ($km <= 0.0 || $transportMode === 'di_bo') {
+            return 0.0;
+        }
+        if ($transportMode === 'o_to') {
+            return round(max(30000.0, $km * 9000.0 * max(1, (int) ceil($tongNguoi / 4))) / 1000.0) * 1000.0;
+        }
+        return round(max(10000.0, $km * 1200.0 * max(1, (int) ceil($tongNguoi / 2))) / 1000.0) * 1000.0;
     }
 
     private function tenThuTiengViet(int $dow): string

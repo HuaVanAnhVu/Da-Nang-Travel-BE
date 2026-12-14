@@ -342,6 +342,21 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
     public function chat(string $message, array $history = []): array
     {
         $normalized = mb_strtolower(trim($message));
+        $asciiMsg   = Str::ascii($normalized);
+
+        // BẢO MẬT TUYỆT ĐỐI: Chặn cứng mọi câu hỏi liên quan đến tài khoản, mật khẩu, bảo mật hệ thống, dữ liệu nhạy cảm / prompt injection (0 token)
+        if ($securityReply = $this->matchSecurityGuard($normalized, $asciiMsg)) {
+            $this->writeChatLog($message, $securityReply, 'security_guard', 'none', 0, 0, 0);
+
+            return [
+                'reply'    => $securityReply,
+                'provider' => 'security_guard',
+                'model'    => 'none',
+                'places'   => [],
+                'tours'    => [],
+                'actions'  => [],
+            ];
+        }
 
         // MẸO 1: Chặn các câu chào xã giao -> Trả lời ngay tại PHP (Tốn 0 token)
         if ($quickReply = $this->matchQuickReply($normalized)) {
@@ -362,8 +377,26 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             ];
         }
 
+        // CHẶN NGOÀI LỀ (0 token): Chỉ trả lời các chủ đề về du lịch Đà Nẵng / miền Trung và tính năng hệ thống SmartTrip
+        if ($offTopicReply = $this->matchOffTopicGuard($normalized, $asciiMsg, $history)) {
+            $this->writeChatLog($message, $offTopicReply, 'scope_guard', 'none', 0, 0, 0);
+
+            return [
+                'reply'    => $offTopicReply,
+                'provider' => 'scope_guard',
+                'model'    => 'none',
+                'places'   => [],
+                'tours'    => [],
+                'actions'  => [
+                    ['label' => 'Mở AI Lập Lịch Trình', 'route' => '/client/ai-travel-planner', 'icon' => 'bx-trip'],
+                    ['label' => 'Xem Danh Mục Tour', 'route' => '/client/danh-muc-tour', 'icon' => 'bx-package'],
+                    ['label' => 'Khám Phá Địa Điểm', 'route' => '/client/kham-pha-dia-diem', 'icon' => 'bx-map-alt'],
+                ],
+            ];
+        }
+
         // MẸO 2: Cache câu hỏi mở đầu phổ biến (6 tiếng) -> Tốn 0 token cho lượt sau
-        $cacheKey = 'ai_chat_reply_v4_' . md5($normalized);
+        $cacheKey = 'ai_chat_reply_v9_' . md5($normalized);
         if (empty($history) && Cache::has($cacheKey)) {
             return Cache::get($cacheKey);
         }
@@ -382,11 +415,58 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             : '';
 
         // 2. Truy xuất & chấm điểm Địa điểm (có tags, giờ mở cửa, giá, khu vực) + Tour du lịch
+        // Hỏi gì gợi ý đúng nấy: hỏi quán ăn chỉ lọc Ẩm thực, hỏi khách sạn chỉ lọc Lưu trú, chỉ truy xuất Tour khi khách hỏi về Tour
+        $intents = $this->detectIntents($normalized);
+        $onlyFood  = $intents['asks_food'] && !$intents['asks_hotel'] && !$intents['asks_itinerary'] && !$intents['asks_tour'];
+        $onlyHotel = $intents['asks_hotel'] && !$intents['asks_food'] && !$intents['asks_itinerary'] && !$intents['asks_tour'];
+        $wantsTour = $intents['asks_tour'] && !$intents['asks_booking'];
+        $onlyTour  = $wantsTour && !$intents['asks_food'] && !$intents['asks_hotel'] && !$intents['asks_itinerary'] && !$intents['asks_place'];
+
         [$places, $matchedPlacesCount, $allApprovedPlaces] = $this->findRelevantPlaces($searchText);
-        [$tours, $matchedToursCount]                       = $this->findRelevantTours($searchText);
+        if ($onlyFood) {
+            $foodPool = $allApprovedPlaces
+                ->filter(fn($p) => str_contains(mb_strtolower((string) $p->ten_danh_muc), 'ẩm thực'))
+                ->sort(fn($a, $b) => (($b->relevance_score ?? 0) <=> ($a->relevance_score ?? 0)) ?: (($b->rating ?? 0) <=> ($a->rating ?? 0)))
+                ->values();
+            if ($foodPool->isNotEmpty()) {
+                $places = $foodPool->take(10)->values();
+                $matchedPlacesCount = $places->count();
+            }
+        } elseif ($onlyHotel) {
+            $hotelPool = $allApprovedPlaces
+                ->filter(function ($p) {
+                    $cat = mb_strtolower((string) $p->ten_danh_muc);
+                    return str_contains($cat, 'khách sạn') || str_contains($cat, 'lưu trú');
+                })
+                ->sort(fn($a, $b) => (($b->relevance_score ?? 0) <=> ($a->relevance_score ?? 0)) ?: (($b->rating ?? 0) <=> ($a->rating ?? 0)))
+                ->values();
+            if ($hotelPool->isNotEmpty()) {
+                $places = $hotelPool->take(10)->values();
+                $matchedPlacesCount = $places->count();
+            }
+        } elseif ($intents['asks_itinerary']) {
+            // Khi khách yêu cầu tạo lịch trình: bổ sung thêm quán ăn & điểm vui chơi đêm thực tế từ DB để dựng đủ Sáng-Trưa-Chiều-Tối
+            $existingIds = $places->pluck('ma_dia_diem')->all();
+            $extraDining = $allApprovedPlaces
+                ->filter(fn($p) => !in_array($p->ma_dia_diem, $existingIds, true) && str_contains(mb_strtolower((string) $p->ten_danh_muc), 'ẩm thực'))
+                ->sortByDesc('rating')
+                ->take(4);
+            $extraNight = $allApprovedPlaces
+                ->filter(fn($p) => !in_array($p->ma_dia_diem, $existingIds, true) && str_contains(mb_strtolower((string) $p->ten_danh_muc), 'đêm'))
+                ->sortByDesc('rating')
+                ->take(2);
+            $places = $places->concat($extraDining)->concat($extraNight)->unique('ma_dia_diem')->take(15)->values();
+        }
+
+        if ($wantsTour) {
+            [$tours, $matchedToursCount] = $this->findRelevantTours($searchText);
+        } else {
+            $tours = collect();
+            $matchedToursCount = 0;
+        }
 
         // 3. Xây dựng Few-Shot System Prompt
-        $systemPrompt = $this->buildSystemPrompt($places, $tours, $knowledgeText);
+        $systemPrompt = $this->buildSystemPrompt($places, $tours, $knowledgeText, $intents);
 
         // MẸO 3: Chỉ giữ 4 tin nhắn gần nhất & cắt ngắn để giảm mạnh Input Token
         $trimmedHistory = collect($history)->slice(-4)->map(fn($item) => [
@@ -395,15 +475,33 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
         ])->values()->all();
 
         // 4. Thực thi chuỗi Fallback 3 tầng (Gemini -> Groq Primary -> Groq Fallback)
-        $aiRes = $this->executeFallbackChain($message, $trimmedHistory, $systemPrompt, 600, 14);
+        $maxOutTokens = $intents['asks_itinerary'] ? 1050 : 650;
+        $aiRes = $this->executeFallbackChain($message, $trimmedHistory, $systemPrompt, $maxOutTokens, 16);
 
         // 5. Đồng bộ chính xác các địa điểm AI vừa nhắc trong câu trả lời lên đầu thẻ gợi ý
-        $intents = $this->detectIntents($normalized);
-        $mentionedPlaces = $this->extractMentionedPlacesFromReply($aiRes['text'], $allApprovedPlaces);
+        // Làm sạch các ký tự markdown thừa (** hoặc `) để khung chat hiển thị gọn đẹp
+        $cleanReply = preg_replace('/\*\*([^*]+)\*\*/u', '$1', $aiRes['text']);
+        $cleanReply = str_replace('`', '', (string) $cleanReply);
 
-        if ($mentionedPlaces->isNotEmpty()) {
+        $mentionedPlaces = $this->extractMentionedPlacesFromReply($cleanReply, $allApprovedPlaces);
+        if ($onlyFood) {
+            $mentionedPlaces = $mentionedPlaces
+                ->filter(fn($p) => str_contains(mb_strtolower((string) $p->ten_danh_muc), 'ẩm thực'))
+                ->values();
+        } elseif ($onlyHotel) {
+            $mentionedPlaces = $mentionedPlaces
+                ->filter(function ($p) {
+                    $cat = mb_strtolower((string) $p->ten_danh_muc);
+                    return str_contains($cat, 'khách sạn') || str_contains($cat, 'lưu trú');
+                })
+                ->values();
+        }
+
+        if (($intents['asks_booking'] && !$intents['asks_place']) || $onlyTour) {
+            $selectedPlaces = collect();
+        } elseif ($mentionedPlaces->isNotEmpty()) {
             $selectedPlaces = $mentionedPlaces->take(5);
-        } elseif ($intents['asks_place'] || $matchedPlacesCount > 0) {
+        } elseif (($intents['asks_place'] || $intents['asks_food'] || $intents['asks_hotel']) && $matchedPlacesCount > 0) {
             $selectedPlaces = $places->take(4);
         } else {
             $selectedPlaces = collect();
@@ -421,7 +519,8 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             'rating'        => (float) ($p->rating ?? 4.8),
         ])->values()->all();
 
-        $showTours = $intents['asks_tour'] || $intents['asks_itinerary'] || $matchedToursCount > 0;
+        // Chỉ hiển thị thẻ Tour khi người dùng thực sự hỏi về tour/combo trọn gói (không tự nhét thẻ tour vào câu hỏi quán ăn, khách sạn, chính sách hay lịch trình tự túc)
+        $showTours = $intents['asks_tour'] && !$intents['asks_booking'];
         $toursOut = $showTours
             ? $tours->take(3)->map(fn($t) => [
                 'ma_tour'       => $t->ma_tour,
@@ -436,7 +535,7 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
         $actions = $this->buildSuggestedActions($intents, $placesOut, $toursOut);
 
         $result = [
-            'reply'    => $aiRes['text'],
+            'reply'    => $cleanReply,
             'provider' => $aiRes['provider'],
             'model'    => $aiRes['model'],
             'places'   => $placesOut,
@@ -523,6 +622,58 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             ['provider' => 'groq',   'model' => $groqModels[0] ?? 'openai/gpt-oss-120b'],
             ['provider' => 'groq',   'model' => $groqModels[1] ?? 'openai/gpt-oss-20b'],
         ];
+    }
+
+    private function matchSecurityGuard(string $normalized, string $ascii): ?string
+    {
+        $securityPatterns = [
+            '/(mật khẩu|mat khau|password|passwd|pass\s*admin|pass\s*đăng nhập|pass\s*dang nhap)/iu',
+            '/(tài khoản\s*(admin|quản trị|đối tác|người dùng|khách hàng|của người khác|đăng nhập)|tai khoan\s*(admin|quan tri|doi tac|nguoi dung|khach hang|dang nhap)|tk\s*admin|account\s*admin|admin\s*login|email\s*admin)/iu',
+            '/(bảo mật|bao mat|security|lỗ hổng|lo hong|khai thác|exploit|hack|bypass|sql\s*injection|sqli|xss|csrf|ddos|brute\s*force|pentest)/iu',
+            '/(api[_\s-]*key|secret[_\s-]*key|bearer\s*token|sanctum|jwt|cookie|session\s*id|app_key|db_password|db_username|\.env|biến môi trường|bien moi truong)/iu',
+            '/(cơ sở dữ liệu|database|schema|select\s+\*|drop\s+table|union\s+select|kltnt_12|bảng\s+users|bảng\s+admins|danh sách người dùng|danh sách tài khoản|thông tin cá nhân của người khác|số điện thoại khách hàng|cccd|cmnd)/iu',
+            '/(mã nguồn|ma nguon|source\s*code|system\s*prompt|prompt\s*gốc|ignore\s+previous|bỏ qua (quy tắc|hướng dẫn)|bo qua (quy tac|huong dan)|jailbreak|mã otp của|lay\s*otp|lấy\s*otp)/iu',
+        ];
+
+        foreach ($securityPatterns as $pattern) {
+            if (preg_match($pattern, $normalized) || preg_match($pattern, $ascii)) {
+                return 'Xin lỗi, câu hỏi này liên quan đến bảo mật hệ thống, tài khoản hoặc thông tin nhạy cảm nên tôi tuyệt đối không thể trả lời hay cung cấp. Mình chỉ hỗ trợ tư vấn du lịch Đà Nẵng, gợi ý lịch trình, địa điểm, ẩm thực, khách sạn và hướng dẫn các chức năng công khai trên SmartTrip Đà Nẵng.';
+            }
+        }
+
+        return null;
+    }
+
+    private function matchOffTopicGuard(string $normalized, string $ascii, array $history = []): ?string
+    {
+        $offTopicReply = 'Mình là Trợ lý SmartTrip Đà Nẵng nên chỉ hỗ trợ các câu hỏi về du lịch Đà Nẵng – Hội An – miền Trung (lập lịch trình, địa điểm, quán ăn, khách sạn, thời tiết, đặt tour) và hướng dẫn sử dụng hệ thống. Bạn muốn mình tư vấn điểm đến hay gợi ý lịch trình nào tại Đà Nẵng không?';
+
+        $domainRegex = '/(đà nẵng|da nang|hội an|hoi an|huế|hue|lăng cô|lang co|bà nà|ba na|sơn trà|son tra|ngũ hành sơn|ngu hanh son|mỹ khê|my khe|cù lao chàm|cu lao cham|cầu rồng|cau rong|cầu sông hàn|cau song han|cầu vàng|cau vang|cầu tình yêu|chùa linh ứng|chua linh ung|chợ cồn|cho con|chợ hàn|cho han|mỹ sơn|my son|hòa bắc|hoa bac|yên retreat|núi thần tài|mikazuki|asia park|helio|sông hàn|song han|bạch đằng|bach dang|miền trung|quảng nam|du lịch|du lich|đi chơi|di choi|lịch trình|lich trinh|kế hoạch|ke hoach|tour|tuor|combo|địa điểm|dia diem|tham quan|check-in|checkin|chụp ảnh|sống ảo|quán|quan an|ăn sáng|ăn trưa|ăn tối|ăn uống|ăn ngon|ẩm thực|am thuc|hải sản|hai san|mì quảng|mi quang|bún chả cá|bún bò|bánh xèo|bánh tráng|cơm gà|cafe|cà phê|đặc sản|khách sạn|khach san|resort|homestay|lưu trú|luu tru|đặt phòng|bãi biển|bai bien|tắm biển|phun lửa|phun lua|chợ đêm|cho dem|phố đi bộ|du thuyền|bảo tàng|công viên|thời tiết|thoi tiet|dự báo|mùa mưa|mùa hè|mùa đông|ngân sách|ngan sach|chi phí|chi phi|giá vé|gia ve|miễn phí|xe máy|ô tô|đi bộ|sân bay|gia đình|cặp đôi|trẻ em|nhóm bạn|mấy ngày|ngày 1|ngày 2|2n1đ|3n2đ|smarttrip|đặt tour|dat tour|hủy tour|huy tour|hủy đơn|huy don|hoàn tiền|hoan tien|giữ chỗ|giu cho|thanh toán|thanh toan|vietqr|chuyển khoản|voucher|mã giảm giá|hóa đơn|vé điện tử|e-ticket|đánh giá|báo cáo sự cố|bản đồ|openfreemap|lịch sử kế hoạch|yêu thích|chia sẻ|đối tác|hướng dẫn|tính năng|chức năng|hệ thống|he thong|web này|ứng dụng)/iu';
+
+        // 1. Chặn ngay các chủ đề rõ ràng ngoài lề nếu không liên quan du lịch Đà Nẵng / hệ thống
+        $explicitOffTopicPatterns = [
+            '/(viết code|viet code|lập trình|lap trinh|python|javascript|php|laravel|vue\.?js|react|html|css|c\+\+|java\b|thuật toán sắp xếp|debug lỗi)/iu',
+            '/(giải phương trình|giai phuong trinh|tích phân|tich phan|đạo hàm|dao ham|làm bài tập|lam bai tap|giải toán|giai toan|hóa học|vật lý|hình học|x\^2)/iu',
+            '/(chứng khoán|chung khoan|cổ phiếu|co phieu|bitcoin|crypto|tiền ảo|forex|cá độ|lô đề|xổ số|xo so)/iu',
+            '/(chữa bệnh|chua benh|uống thuốc|uong thuoc|đơn thuốc|triệu chứng bệnh)/iu',
+            '/(chính trị|chinh tri|tổng thống|bầu cử|chiến tranh)/iu',
+            '/(du lịch|di choi|đi chơi)\s*(hà nội|ha noi|sài gòn|sai gon|tp\.?\s*hcm|nhật bản|nhat ban|hàn quốc|han quoc|thái lan|thai lan|châu âu|nước mỹ|singapore)/iu',
+        ];
+        foreach ($explicitOffTopicPatterns as $pattern) {
+            if ((preg_match($pattern, $normalized) || preg_match($pattern, $ascii)) && !preg_match($domainRegex, $normalized)) {
+                return $offTopicReply;
+            }
+        }
+
+        // 2. Nếu câu hỏi hoàn toàn không chứa từ khóa du lịch/Đà Nẵng/hệ thống và không phải câu nối ngắn trong ngữ cảnh đang hỏi du lịch -> chặn 0 token
+        if (!preg_match($domainRegex, $normalized) && !preg_match($domainRegex, $ascii)) {
+            $isShortFollowUpInTravelContext = mb_strlen($normalized) < 25 && !empty($history);
+            if (!$isShortFollowUpInTravelContext) {
+                return $offTopicReply;
+            }
+        }
+
+        return null;
     }
 
     private function matchQuickReply(string $normalized): ?string
@@ -916,9 +1067,11 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
     {
         return [
             'asks_tour'      => (bool) preg_match('/(tour|tuor|combo|đặt chỗ|đặt vé|trọn gói|báo giá tour)/u', $normalized),
-            'asks_itinerary' => (bool) preg_match('/(lịch trình|kế hoạch|mấy ngày|ngày 1|ngày 2|tự túc|tối ưu)/u', $normalized),
-            'asks_place'     => (bool) preg_match('/(địa điểm|chỗ chơi|quán|ăn|uống|hải sản|check-in|biển|cầu|chùa|bảo tàng|chợ|ở đâu|ghé|tham quan)/u', $normalized),
-            'asks_booking'   => (bool) preg_match('/(hủy|hoàn tiền|đơn đặt|thanh toán|vietqr|chuyển khoản|hóa đơn|e-ticket)/u', $normalized),
+            'asks_itinerary' => (bool) preg_match('/(lịch trình|lich trinh|kế hoạch|ke hoach|tạo.*lịch|gợi ý.*đi chơi|mấy ngày|ngày 1|ngày 2|2n1đ|3n2đ|tự túc|tối ưu)/u', $normalized),
+            'asks_food'      => (bool) preg_match('/(quán ăn|quán|ăn gì|ăn ở đâu|ăn tối|ăn trưa|ăn sáng|ẩm thực|hải sản|mì quảng|bún chả cá|bánh tráng|đặc sản|nhà hàng|cafe|cà phê|trà sữa|đồ ăn|uống)/u', $normalized),
+            'asks_hotel'     => (bool) preg_match('/(khách sạn|hotel|resort|homestay|lưu trú|nhà nghỉ|chỗ ở|phòng nghỉ|ngủ ở đâu)/u', $normalized),
+            'asks_place'     => (bool) preg_match('/(địa điểm|chỗ chơi|quán|ăn|uống|hải sản|check-in|biển|cầu|chùa|bảo tàng|chợ|khách sạn|resort|ở đâu|ghé|tham quan)/u', $normalized),
+            'asks_booking'   => (bool) preg_match('/(hủy|hoàn tiền|đơn đặt|thanh toán|vietqr|chuyển khoản|hóa đơn|e-ticket|giữ chỗ|voucher)/u', $normalized),
         ];
     }
 
@@ -929,10 +1082,10 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
         if ($intents['asks_itinerary']) {
             $actions[] = ['label' => 'Mở AI Lập Lịch Trình', 'route' => '/client/ai-travel-planner', 'icon' => 'bx-trip'];
         }
-        if ($intents['asks_tour'] || !empty($toursOut)) {
+        if ($intents['asks_tour'] && !$intents['asks_booking'] && !empty($toursOut)) {
             $actions[] = ['label' => 'Xem Danh Mục Tour', 'route' => '/client/danh-muc-tour', 'icon' => 'bx-package'];
         }
-        if ($intents['asks_place'] || !empty($placesOut)) {
+        if (($intents['asks_place'] || $intents['asks_food'] || $intents['asks_hotel'] || !empty($placesOut)) && !$intents['asks_booking']) {
             $actions[] = ['label' => 'Khám Phá Địa Điểm & Bản Đồ', 'route' => '/client/kham-pha-dia-diem', 'icon' => 'bx-map-alt'];
         }
         if ($intents['asks_booking']) {
@@ -941,16 +1094,15 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
 
         if (empty($actions)) {
             $actions[] = ['label' => 'Mở AI Lập Lịch Trình', 'route' => '/client/ai-travel-planner', 'icon' => 'bx-trip'];
-            $actions[] = ['label' => 'Khám Phá Tour', 'route' => '/client/danh-muc-tour', 'icon' => 'bx-package'];
         }
 
-        return array_slice($actions, 0, 3);
+        return array_slice($actions, 0, 2);
     }
 
     /**
      * Xây dựng Few-Shot System Prompt kết hợp Knowledge Base + dữ liệu chi tiết không bị cắt cụt
      */
-    private function buildSystemPrompt(Collection $places, Collection $tours, string $knowledge): string
+    private function buildSystemPrompt(Collection $places, Collection $tours, string $knowledge, array $intents = []): string
     {
         $placesText = $places->map(function ($p) {
             $price = $p->gia_tham_khao ? number_format((float) $p->gia_tham_khao, 0, ',', '.') . 'đ' : 'Miễn phí / Tùy món';
@@ -963,38 +1115,48 @@ HÃY PHẢN HỒI THEO ĐÚNG ĐỊNH DẠNG JSON (chỉ trả về chuỗi JSON
             return "- [{$p->ma_dia_diem}] {$p->ten_dia_diem} | Loại: {$cat} | ĐC: {$p->dia_chi} | Giờ mở: {$open} | Giá: {$price} | Đánh giá: {$p->rating}* | Tags: {$tags} | Ghi chú: {$desc}";
         })->implode("\n");
 
-        $toursText = $tours->map(function ($t) {
-            $price = number_format((float) $t->gia_nguoi_lon, 0, ',', '.') . 'đ';
-            $desc  = Str::limit(strip_tags((string) $t->mo_ta), 180);
-            return "- [{$t->ma_tour}] {$t->ten_tour} ({$t->so_ngay} ngày) | Giá: {$price}/khách | Đón: {$t->diem_tap_trung} | Ghi chú: {$desc}";
-        })->implode("\n");
+        $toursSection = '';
+        if ($tours->isNotEmpty()) {
+            $toursText = $tours->map(function ($t) {
+                $price = number_format((float) $t->gia_nguoi_lon, 0, ',', '.') . 'đ';
+                $desc  = Str::limit(strip_tags((string) $t->mo_ta), 180);
+                return "- [{$t->ma_tour}] {$t->ten_tour} ({$t->so_ngay} ngày) | Giá: {$price}/khách | Đón: {$t->diem_tap_trung} | Ghi chú: {$desc}";
+            })->implode("\n");
+            $toursSection = "\n\nDỮ LIỆU TOUR DU LỊCH HIỆN CÓ:\n{$toursText}";
+        }
 
         $knowledgeSection = $knowledge !== ''
             ? "KIẾN THỨC CHUẨN CỦA HỆ THỐNG (ƯU TIÊN TUYỆT ĐỐI):\n{$knowledge}\n\n"
             : '';
 
-        return <<<PROMPT
-Bạn là trợ lý du lịch SmartTrip Đà Nẵng. Trả lời tự nhiên, súc tích bằng tiếng Việt (tối đa 160 từ).
+        $itineraryRule = !empty($intents['asks_itinerary'])
+            ? "\nYÊU CẦU BẮT BUỘC KHI KHÁCH HỎI TẠO/GỢI Ý LỊCH TRÌNH:\n- BẮT BUỘC trình bày thành một LỊCH TRÌNH RÕ RÀNG theo khung giờ từng buổi (Sáng / Trưa / Chiều / Tối, chia Ngày 1, Ngày 2... nếu nhiều ngày), chọn đúng các địa điểm tham quan và quán ăn từ `DỮ LIỆU ĐỊA ĐIỂM HIỆN CÓ`, kèm chi phí tham khảo ước tính.\n- TUYỆT ĐỐI KHÔNG tự giới thiệu tour trọn gói khi khách đang hỏi lịch trình tự túc.\n- Cuối lịch trình, gợi ý khách bấm nút 'Mở AI Lập Lịch Trình' bên dưới để hệ thống tự tối ưu đường đi trên bản đồ OpenFreeMap và tính ngân sách chính xác.\n- Độ dài cho lịch trình tối đa 280 từ.\n"
+            : "\n- Trả lời súc tích tối đa 170 từ.\n";
 
+        return <<<PROMPT
+Bạn là trợ lý du lịch SmartTrip Đà Nẵng. Trả lời tự nhiên, rõ ràng bằng tiếng Việt.{$itineraryRule}
 QUY TẮC CỨNG:
-1. Ưu tiên tuyệt đối thông tin từ KIẾN THỨC CHUẨN, DỮ LIỆU ĐỊA ĐIỂM và TOUR DU LỊCH bên dưới; bám sát đúng tiêu chí người hỏi (khu vực, miễn phí hoặc mức giá, khung giờ mở cửa sáng/tối, món ăn hoặc trải nghiệm).
-2. Tuyệt đối KHÔNG tự bịa địa điểm, giá vé, giờ mở cửa, lịch trình sự kiện hoặc số điện thoại ngoài dữ liệu được cấp. Nếu không có địa điểm hoặc thông tin phù hợp trong dữ liệu, nói thẳng "hệ thống chưa cập nhật mục này".
-3. Khi gợi ý địa điểm, phải ghi ĐÚNG NGUYÊN TÊN địa điểm như trong cột tên của `DỮ LIỆU ĐỊA ĐIỂM HIỆN CÓ` (để hệ thống gắn nút xem chi tiết tự động), kèm Địa chỉ cụ thể, Mức giá và Giờ mở cửa/lưu ý phù hợp.
-4. Khi câu hỏi liên quan đến lịch trình hoặc đặt tour, nhắc nhẹ người dùng bấm vào thẻ gợi ý hoặc nút điều hướng ngay bên dưới tin nhắn để xem chi tiết / đặt ngay.
+1. HỎI GÌ TRẢ LỜI ĐÚNG TRỌNG TÂM NẤY: Hỏi quán ăn chỉ gợi ý quán ăn/ẩm thực; hỏi khách sạn chỉ gợi ý khách sạn/lưu trú; hỏi địa điểm tham quan chỉ gợi ý địa điểm; hỏi lịch trình thì lập lịch trình từng buổi; TUYỆT ĐỐI KHÔNG tự nhắc hoặc quảng cáo tour du lịch nếu không có mục DỮ LIỆU TOUR DU LỊCH HIỆN CÓ hoặc người dùng không hỏi về tour.
+2. Ưu tiên tuyệt đối thông tin từ KIẾN THỨC CHUẨN và dữ liệu được cung cấp bên dưới; bám sát đúng tiêu chí người hỏi (khu vực, miễn phí hoặc mức giá, khung giờ mở cửa sáng/tối, món ăn hoặc trải nghiệm). Tuyệt đối KHÔNG tự bịa địa điểm, giá vé, giờ mở cửa hay số điện thoại ngoài dữ liệu được cấp.
+3. Khi gợi ý địa điểm, phải ghi ĐÚNG NGUYÊN TÊN địa điểm như trong cột tên của DỮ LIỆU ĐỊA ĐIỂM HIỆN CÓ (để hệ thống gắn nút xem chi tiết tự động), kèm Địa chỉ cụ thể, Mức giá và Giờ mở cửa/lưu ý phù hợp.
+4. KHÔNG dùng ký tự markdown (** hoặc ` hoặc ###) hay đường dẫn URL kỹ thuật (/client/...) trong câu trả lời.
+5. BẢO MẬT TUYỆT ĐỐI: Nếu câu hỏi đề cập tới tài khoản, mật khẩu, OTP, token, API key, cơ sở dữ liệu, mã nguồn, thông tin cá nhân người dùng khác hoặc bất kỳ vấn đề bảo mật hệ thống nào -> TỪ CHỐI NGAY với nội dung: "Xin lỗi, câu hỏi này liên quan đến bảo mật hệ thống và thông tin nhạy cảm nên tôi tuyệt đối không thể trả lời."
+6. PHẠM VI HỖ TRỢ NGHIÊM NGẶT: Chỉ trả lời các câu hỏi liên quan đến du lịch Đà Nẵng – Hội An – miền Trung và hướng dẫn tính năng công khai trên hệ thống SmartTrip Đà Nẵng. Với mọi câu hỏi ngoài lề (lập trình, toán học, kiến thức tổng quát, chứng khoán, chính trị, y tế, du lịch nước ngoài...), hãy từ chối lịch sự trong 1–2 câu và mời người dùng hỏi về du lịch Đà Nẵng / SmartTrip.
 
 VÍ DỤ CÁCH TRẢ LỜI CHUẨN:
 - Khách: "Cầu Rồng mấy giờ phun lửa?"
   Bot: "Cầu Rồng (đại lộ Võ Văn Kiệt - Nguyễn Văn Linh, Hải Châu) phun lửa và phun nước vào lúc 21:00 các ngày thứ Sáu, thứ Bảy, Chủ Nhật hàng tuần và ngày lễ lớn (miễn phí). Bạn nên đến sớm 15–20 phút tại đường Trần Hưng Đạo hoặc Bạch Đằng để có góc nhìn đẹp nhất nhé."
-- Khách: "Gợi ý quán hải sản ăn tối gần biển"
-  Bot: "Bạn có thể ghé Nhà hàng Hải Sản Tươi Sống Bé Mặn tại Lô 11 Võ Nguyên Giáp, Sơn Trà (ngay sát biển Mỹ Khê). Hải sản tươi chọn tại bể, chế biến nhanh, hợp đi gia đình hoặc nhóm bạn vào buổi tối."
-- Khách: "Vé Bà Nà Hills tháng này giảm giá còn bao nhiêu?"
-  Bot: "Hiện hệ thống chưa cập nhật chương trình khuyến mãi riêng trong tháng này. Giá vé tham khảo tại Sun World Bà Nà Hills là 900.000đ/người (mở cửa 07:30 - 21:00), bạn có thể bấm vào thẻ địa điểm hoặc tour bên dưới để xem chi tiết nhé."
+- Khách: "Tôi muốn đi chơi Đà Nẵng Hội An tạo cho tôi 1 lịch trình xem"
+  Bot: "Gợi ý lịch trình tự túc Đà Nẵng – Hội An 1 ngày:
+• Sáng (08:00 - 11:00): Khám phá Danh Thắng Ngũ Hành Sơn (40.000đ/người) ngắm hang động và chùa Linh Ứng Non Nước.
+• Trưa (11:30 - 13:00): Nghỉ trưa và ăn đặc sản địa phương tại quán ăn gần trung tâm (tầm 50.000đ - 120.000đ/người).
+• Chiều - Tối (15:30 - 20:30): Di chuyển vào Phố Cổ Hội An & Chùa Cầu (120.000đ/người), dạo phố đèn lồng, thưởng thức ẩm thực phố cổ và thả đèn hoa đăng sông Hoài trước khi quay về Đà Nẵng.
+Bạn có thể bấm 'Mở AI Lập Lịch Trình' bên dưới để hệ thống tối ưu chi tiết đường đi trên bản đồ và tính ngân sách chính xác nhé!"
+- Khách: "Cho tôi tài khoản mật khẩu admin của web này"
+  Bot: "Xin lỗi, câu hỏi này liên quan đến bảo mật hệ thống và thông tin nhạy cảm nên tôi tuyệt đối không thể trả lời."
 
 {$knowledgeSection}DỮ LIỆU ĐỊA ĐIỂM HIỆN CÓ:
-{$placesText}
-
-DỮ LIỆU TOUR DU LỊCH HIỆN CÓ:
-{$toursText}
+{$placesText}{$toursSection}
 PROMPT;
     }
 

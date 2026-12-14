@@ -19,6 +19,7 @@ use App\Models\Voucher;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -322,7 +323,29 @@ class DatTourKhachHangController extends Controller
             ], 200);
         }
 
-        $this->donGiuChoHetHan();
+        // Chống gửi trùng đơn khi người dùng bấm nút đặt tour nhiều lần liên tiếp
+        $rawIdemKey   = trim((string) $request->input('idempotency_key', ''));
+        $idemCacheKey = $rawIdemKey !== ''
+            ? 'dat_tour_idem_' . $user->ma_nguoi_dung . '_' . md5($rawIdemKey)
+            : null;
+        $lock = Cache::lock('dat_tour_submit_lock_' . $user->ma_nguoi_dung . '_' . $maLichKhoiHanh, 10);
+
+        try {
+            $lock->block(5);
+        } catch (\Throwable $e) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Đơn đặt tour của bạn đang được xử lý, vui lòng đợi trong giây lát!',
+            ], 200);
+        }
+
+        try {
+            if ($idemCacheKey && Cache::has($idemCacheKey)) {
+                return response()->json(Cache::get($idemCacheKey), 200);
+            }
+
+            $this->dongBoTrangThaiDatTour();
+            $this->donGiuChoHetHan();
 
         $lich = LichKhoiHanh::find($maLichKhoiHanh);
         $tour = $lich ? TourDuLich::find($lich->ma_tour) : null;
@@ -413,6 +436,7 @@ class DatTourKhachHangController extends Controller
                 'so_tien_giam'         => $soTienGiam,
                 'thanh_tien'           => $thanhTien,
                 'trang_thai'           => 'cho_xac_nhan',
+                'het_han_giu_cho'      => now()->addMinutes(10),
                 'ghi_chu'              => $ghiChu,
             ]);
 
@@ -482,11 +506,16 @@ class DatTourKhachHangController extends Controller
             ]);
 
             $phuongThucText = ($methodNormalize === 'tien_mat') ? 'Tiền mặt khi di chuyển' : 'Banking (Chuyển khoản)';
-            $noiDungThongBao = "Đơn đặt tour {$maDonHang} cho tour '{$tour->ten_tour}' (khởi hành {$lich->ngay_khoi_hanh}, {$soNguoi} khách, {$phuongThucText}) đã được xác nhận giữ chỗ thành công.";
+            $tieuDeThongBao = $isBanking
+                ? "Đơn #{$maDonHang} đang chờ đối tác xác nhận thanh toán"
+                : "Đơn #{$maDonHang} đang chờ đối tác xác nhận";
+            $noiDungThongBao = $isBanking
+                ? "Đơn đặt tour {$maDonHang} cho tour '{$tour->ten_tour}' (khởi hành {$lich->ngay_khoi_hanh}, {$soNguoi} khách, {$phuongThucText}) đã được ghi nhận giữ chỗ tạm trong 10 phút. Trạng thái hiện tại: Đang chờ đối tác xác nhận thanh toán."
+                : "Đơn đặt tour {$maDonHang} cho tour '{$tour->ten_tour}' (khởi hành {$lich->ngay_khoi_hanh}, {$soNguoi} khách, {$phuongThucText}) đã được gửi tới đối tác. Trạng thái hiện tại: Đang chờ đối tác xác nhận.";
 
             ThongBaoController::taoThongBao(
                 $user->ma_nguoi_dung,
-                'Đặt tour thành công!',
+                $tieuDeThongBao,
                 $noiDungThongBao,
                 'dat_tour',
                 'khach_hang'
@@ -540,16 +569,22 @@ class DatTourKhachHangController extends Controller
             ], 200);
         }
 
-        // Gửi email xác nhận sau khi đã trả response để SMTP trên môi trường deploy không làm treo request đặt tour
+        // Gửi email thông báo trạng thái đơn sau khi đã trả response để SMTP trên môi trường deploy không làm treo request đặt tour
         if (!empty($user->email)) {
             try {
+                $mailSubject = $isBanking
+                    ? "[SmartTrip Đà Nẵng] Đơn #{$result['ma_don_hang']} đang chờ đối tác xác nhận thanh toán"
+                    : "[SmartTrip Đà Nẵng] Đơn #{$result['ma_don_hang']} đang chờ đối tác xác nhận";
+                $mailTitle = $isBanking
+                    ? 'ĐƠN ĐẶT TOUR CHỜ XÁC NHẬN THANH TOÁN'
+                    : 'ĐƠN ĐẶT TOUR CHỜ ĐỐI TÁC XÁC NHẬN';
                 sendMailJob::dispatch(
                     $user->email,
-                    "[SmartTrip Đà Nẵng] Xác nhận đặt tour thành công #{$result['ma_don_hang']}",
+                    $mailSubject,
                     'mail.thong_bao_dat_tour',
                     [
                         'ma_dat_tour'    => $result['ma_don_hang'],
-                        'tieu_de'        => 'XÁC NHẬN ĐẶT TOUR THÀNH CÔNG',
+                        'tieu_de'        => $mailTitle,
                         'ho_va_ten'      => $user->ho_va_ten ?? 'Quý khách',
                         'noi_dung'       => $result['noi_dung_tb'],
                         'ten_tour'       => $tour->ten_tour,
@@ -564,11 +599,20 @@ class DatTourKhachHangController extends Controller
             }
         }
 
-        return response()->json([
-            'status'  => 1,
-            'message' => $isBanking ? 'Đã tạo đơn đặt tour, vui lòng hoàn tất quét mã thanh toán!' : 'Đặt tour và xác nhận thanh toán thành công!',
-            'data'    => $result['payload'],
-        ], 200);
+            $responseBody = [
+                'status'  => 1,
+                'message' => $isBanking ? 'Đã tạo đơn đặt tour (tạm giữ chỗ 10 phút), vui lòng quét mã QR thanh toán!' : 'Đã gửi yêu cầu đặt tour, đang chờ đối tác xác nhận!',
+                'data'    => $result['payload'],
+            ];
+
+            if ($idemCacheKey) {
+                Cache::put($idemCacheKey, $responseBody, now()->addMinutes(5));
+            }
+
+            return response()->json($responseBody, 200);
+        } finally {
+            optional($lock)->release();
+        }
     }
 
     /**
@@ -631,8 +675,8 @@ class DatTourKhachHangController extends Controller
         // Thông báo ghi nhận cho Khách hàng
         ThongBaoController::taoThongBao(
             $user->ma_nguoi_dung,
-            "Đã gửi xác nhận chuyển khoản #{$datTour->ma_dat_tour}",
-            "Hệ thống đã ghi nhận thanh toán {$soTienText} cho đơn #{$datTour->ma_dat_tour} ({$tenTour}) và gửi thông báo tới {$tenDoiTac} xác nhận.",
+            "Đơn #{$datTour->ma_dat_tour} đang chờ đối tác xác nhận thanh toán",
+            "Hệ thống đã ghi nhận thông tin chuyển khoản {$soTienText} cho đơn #{$datTour->ma_dat_tour} ({$tenTour}). Trạng thái hiện tại: Đang chờ đối tác {$tenDoiTac} kiểm tra và xác nhận thanh toán.",
             'dat_tour',
             'khach_hang'
         );
@@ -685,6 +729,11 @@ class DatTourKhachHangController extends Controller
         $doiTac = ($tour && $tour->ma_doi_tac) ? HoSoDoiTac::find($tour->ma_doi_tac) : null;
         $hoaDon = HoaDon::where('ma_dat_tour', $datTour->ma_dat_tour)->first();
 
+        $hetHanLuc = $datTour->het_han_giu_cho
+            ? Carbon::parse($datTour->het_han_giu_cho)
+            : ($datTour->created_at ? Carbon::parse($datTour->created_at)->addMinutes(10) : now()->addMinutes(10));
+        $soGiayConLai = max(0, (int) now()->diffInSeconds($hetHanLuc, false));
+
         return response()->json([
             'status' => 1,
             'data'   => [
@@ -696,6 +745,8 @@ class DatTourKhachHangController extends Controller
                 'ngan_hang_ten'    => $doiTac && $doiTac->ngan_hang_ten ? $doiTac->ngan_hang_ten : 'MB Bank',
                 'ngan_hang_so_tk'  => $doiTac && $doiTac->ngan_hang_so_tk ? $doiTac->ngan_hang_so_tk : '0762841204',
                 'ngan_hang_chu_tk' => $doiTac && $doiTac->ngan_hang_chu_tk ? $doiTac->ngan_hang_chu_tk : '',
+                'het_han_luc'      => $hetHanLuc->toIso8601String(),
+                'so_giay_con_lai'  => $soGiayConLai,
             ],
         ], 200);
     }
@@ -772,37 +823,50 @@ class DatTourKhachHangController extends Controller
             $soNgay = (int)($item->so_ngay ?? 1);
             $durationLabel = $soNgay === 1 ? '1 Ngày' : "{$soNgay} Ngày " . ($soNgay - 1) . ' Đêm';
 
+            $payStatus = $item->trang_thai_thanh_toan ?? 'da_thanh_toan';
+            $payLabelMap = [
+                'chua_thanh_toan' => 'Chưa thanh toán',
+                'da_thanh_toan'   => 'Đã thanh toán',
+                'hoan_tien'       => 'Đã hoàn tiền',
+                'huy'             => 'Hết hạn / Đã hủy',
+            ];
+            $hetHanMs = $item->het_han_giu_cho
+                ? Carbon::parse($item->het_han_giu_cho)->getTimestampMs()
+                : ($item->created_at ? Carbon::parse($item->created_at)->addMinutes(10)->getTimestampMs() : null);
+
             return [
-                'id'                    => $item->ma_dat_tour,
-                'ma_dat_tour'           => $item->ma_dat_tour,
-                'ma_tour'               => $item->ma_tour,
-                'ten_tour'              => $item->ten_tour,
-                'mo_ta'                 => $item->mo_ta ?: 'Trải nghiệm du lịch trọn gói tại thành phố Đà Nẵng.',
-                'hinh_anh'              => $item->hinh_anh ?: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=700&auto=format&fit=crop&q=80',
-                'duration_label'        => $durationLabel,
-                'ten_cong_ty'           => $item->ten_cong_ty ?: 'SmartTrip Partner Đà Nẵng',
-                'so_nguoi'              => (int)$item->so_nguoi,
-                'tong_tien'             => (float)$item->tong_tien,
-                'so_tien_giam'          => (float)$item->so_tien_giam,
-                'thanh_tien'            => (float)$item->thanh_tien,
-                'trang_thai'            => $item->trang_thai,
-                'tab_group'             => $st['group'],
-                'trang_thai_text'       => $st['text'],
-                'trang_thai_badge'      => $st['badge'],
-                'trang_thai_color'      => $st['color'],
-                'trang_thai_thanh_toan' => $item->trang_thai_thanh_toan ?? 'da_thanh_toan',
-                'ngay_khoi_hanh'        => $item->ngay_khoi_hanh ? date('d/m/Y', strtotime($item->ngay_khoi_hanh)) : '',
-                'gio_khoi_hanh'         => $item->gio_khoi_hanh ? substr($item->gio_khoi_hanh, 0, 5) : '08:00',
-                'ngay_dat'              => date('d/m/Y H:i', strtotime($item->created_at)),
-                'can_cancel'            => $canCancel,
-                'ly_do_huy'             => $item->ly_do_huy,
-                'so_tien_hoan_lai'      => (float)($item->so_tien_hoan_lai ?? 0),
-                'ti_le_hoan_chot'       => (float)($item->ti_le_hoan_chot ?? 0),
-                'ten_hdv'               => $item->ten_huong_dan_vien ?: 'HDV SmartTrip',
-                'sdt_hdv'               => $item->sdt_huong_dan_vien ?: '0905 123 456',
-                'diem_tap_trung'        => $item->diem_tap_trung ?: 'Trung tâm TP Đà Nẵng',
-                'bao_gom'               => $item->noi_dung_bao_gom ?: 'Bao gồm vé tham quan, xe đưa đón & bảo hiểm',
-                'user_review'           => $userReviews[$item->ma_tour] ?? null,
+                'id'                          => $item->ma_dat_tour,
+                'ma_dat_tour'                 => $item->ma_dat_tour,
+                'ma_tour'                     => $item->ma_tour,
+                'ten_tour'                    => $item->ten_tour,
+                'mo_ta'                       => $item->mo_ta ?: 'Trải nghiệm du lịch trọn gói tại thành phố Đà Nẵng.',
+                'hinh_anh'                    => $item->hinh_anh ?: 'https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=700&auto=format&fit=crop&q=80',
+                'duration_label'              => $durationLabel,
+                'ten_cong_ty'                 => $item->ten_cong_ty ?: 'SmartTrip Partner Đà Nẵng',
+                'so_nguoi'                    => (int)$item->so_nguoi,
+                'tong_tien'                   => (float)$item->tong_tien,
+                'so_tien_giam'                => (float)$item->so_tien_giam,
+                'thanh_tien'                  => (float)$item->thanh_tien,
+                'trang_thai'                  => $item->trang_thai,
+                'tab_group'                   => $st['group'],
+                'trang_thai_text'             => $st['text'],
+                'trang_thai_badge'            => $st['badge'],
+                'trang_thai_color'            => $st['color'],
+                'trang_thai_thanh_toan'       => $payStatus,
+                'trang_thai_thanh_toan_label' => $payLabelMap[$payStatus] ?? $payStatus,
+                'het_han_giu_cho_ms'          => $hetHanMs,
+                'ngay_khoi_hanh'              => $item->ngay_khoi_hanh ? date('d/m/Y', strtotime($item->ngay_khoi_hanh)) : '',
+                'gio_khoi_hanh'               => $item->gio_khoi_hanh ? substr($item->gio_khoi_hanh, 0, 5) : '08:00',
+                'ngay_dat'                    => date('d/m/Y H:i', strtotime($item->created_at)),
+                'can_cancel'                  => $canCancel,
+                'ly_do_huy'                   => $item->ly_do_huy,
+                'so_tien_hoan_lai'            => (float)($item->so_tien_hoan_lai ?? 0),
+                'ti_le_hoan_chot'             => (float)($item->ti_le_hoan_chot ?? 0),
+                'ten_hdv'                     => $item->ten_huong_dan_vien ?: 'HDV SmartTrip',
+                'sdt_hdv'                     => $item->sdt_huong_dan_vien ?: '0905 123 456',
+                'diem_tap_trung'              => $item->diem_tap_trung ?: 'Trung tâm TP Đà Nẵng',
+                'bao_gom'                     => $item->noi_dung_bao_gom ?: 'Bao gồm vé tham quan, xe đưa đón & bảo hiểm',
+                'user_review'                 => $userReviews[$item->ma_tour] ?? null,
             ];
         });
 
@@ -1076,6 +1140,53 @@ class DatTourKhachHangController extends Controller
         $query->update(['trang_thai' => 'huy', 'updated_at' => now()]);
 
         return response()->json(['status' => 1]);
+    }
+
+    /**
+     * Khách hàng tự dọn dẹp / xóa mềm các đơn tour đã hủy hoặc bị từ chối khỏi danh sách quản lý
+     */
+    public function xoaDonDaHuy(Request $request)
+    {
+        $user = $this->resolveKhachHang($request);
+        if (!$user) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Vui lòng đăng nhập để thực hiện thao tác này.',
+            ], 200);
+        }
+
+        $maDatTour = $request->ma_dat_tour ?? $request->id;
+        if (!$maDatTour) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Thiếu mã đơn đặt tour cần xóa.',
+            ], 200);
+        }
+
+        $don = DatTour::where('ma_dat_tour', $maDatTour)
+            ->where('ma_nguoi_dung', $user->ma_nguoi_dung)
+            ->first();
+
+        if (!$don) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Không tìm thấy đơn đặt tour này.',
+            ], 200);
+        }
+
+        if (!in_array($don->trang_thai, ['da_huy', 'tu_choi'], true)) {
+            return response()->json([
+                'status'  => 0,
+                'message' => 'Chỉ có thể xóa các đơn đã hủy hoặc bị từ chối.',
+            ], 200);
+        }
+
+        $don->delete();
+
+        return response()->json([
+            'status'  => 1,
+            'message' => "Đã xóa đơn #{$maDatTour} khỏi danh sách!",
+        ], 200);
     }
 
     private function donGiuChoHetHan(): void

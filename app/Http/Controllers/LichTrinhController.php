@@ -83,7 +83,10 @@ class LichTrinhController extends Controller
         ]);
 
         $optimizer = app(LoTrinhAiOptimizerService::class);
-        $opt       = $optimizer->optimize($params);
+        $onlySelected = $request->boolean('only_selected') || ((string) $request->input('mode') === 'selected_only');
+        $opt       = $onlySelected
+            ? $optimizer->optimizeSelectedOnly($params)
+            : $optimizer->optimize($params);
 
         if (empty($opt['status'])) {
             return response()->json([
@@ -155,9 +158,12 @@ class LichTrinhController extends Controller
 
         return response()->json([
             'status'  => 1,
-            'message' => 'Lập kế hoạch lịch trình thông minh thành công!',
+            'message' => $onlySelected
+                ? 'Đã tối ưu lộ trình TSP / GA cho các điểm đã chọn và tính ngân sách dự kiến!'
+                : 'Lập kế hoạch lịch trình thông minh thành công!',
             'data'    => [
-                'ten_lich_trinh'        => "Lịch trình Đà Nẵng {$soNgay}N" . ($soNgay > 1 ? ($soNgay - 1) . 'Đ' : '') . ' Thông Minh',
+                'che_do_toi_uu'         => $opt['che_do_toi_uu'] ?? 'full_planner',
+                'ten_lich_trinh'        => $opt['ten_lich_trinh'] ?? ("Lịch trình Đà Nẵng {$soNgay}N" . ($soNgay > 1 ? ($soNgay - 1) . 'Đ' : '') . ' Thông Minh'),
                 'ho_so_dau_vao'         => $opt['ho_so_dau_vao'] ?? null,
                 'so_ngay'               => $soNgay,
                 'ngay_khoi_hanh'        => $opt['ngay_khoi_hanh'] ?? null,

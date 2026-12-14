@@ -469,6 +469,7 @@ Route::prefix('khach-hang')->middleware('checkLogin')->group(function () {
         Route::get('/danh-sach',                [DatTourKhachHangController::class, 'danhSach']);
         Route::get('/chi-tiet',             [DatTourKhachHangController::class, 'chiTiet']);
         Route::post('/huy-don',             [DatTourKhachHangController::class, 'huyDon']);
+        Route::post('/xoa-don',             [DatTourKhachHangController::class, 'xoaDonDaHuy']);
     });
 
     // 3. Hồ Sơ Sở Thích

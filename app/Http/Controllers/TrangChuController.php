@@ -111,6 +111,7 @@ class TrangChuController extends Controller
                   ->orWhereNull('danh_gias.trang_thai');
             })
             ->orderBy('danh_gias.ma_danh_gia', 'desc')
+            ->take(24)
             ->get();
 
         // 5. Hình ảnh địa điểm thực tế từ cơ sở dữ liệu cho thanh Auto Slider chạm viền 100%

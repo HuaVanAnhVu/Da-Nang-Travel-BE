@@ -299,34 +299,66 @@ class BaoCaoLoiController extends Controller
             ];
         });
 
-        // Đơn đặt tour gần đây của user để chọn liên kết báo cáo
-        $recentOrders = \App\Models\DatTour::where('dat_tours.ma_nguoi_dung', $userId)
+        // 1. Danh sách Hóa đơn của chính khách hàng
+        $invoices = \App\Models\HoaDon::join('dat_tours', 'hoa_dons.ma_dat_tour', '=', 'dat_tours.ma_dat_tour')
             ->join('lich_khoi_hanhs', 'dat_tours.ma_lich_khoi_hanh', '=', 'lich_khoi_hanhs.ma_lich_khoi_hanh')
             ->join('tour_du_lichs', 'lich_khoi_hanhs.ma_tour', '=', 'tour_du_lichs.ma_tour')
-            ->select('tour_du_lichs.ma_tour', 'tour_du_lichs.ten_tour', 'dat_tours.ma_dat_tour', 'dat_tours.created_at')
-            ->orderBy('dat_tours.created_at', 'desc')
-            ->take(5)
+            ->where('dat_tours.ma_nguoi_dung', $userId)
+            ->whereNull('dat_tours.deleted_at')
+            ->select(
+                'hoa_dons.ma_hoa_don',
+                'hoa_dons.tong_tien',
+                'hoa_dons.trang_thai',
+                'hoa_dons.created_at',
+                'dat_tours.ma_dat_tour',
+                'tour_du_lichs.ma_tour',
+                'tour_du_lichs.ten_tour'
+            )
+            ->orderBy('hoa_dons.created_at', 'desc')
+            ->take(50)
             ->get()
-            ->map(fn($o) => [
-                'type'       => 'tour',
-                'ma_tour'    => $o->ma_tour,
-                'ma_dia_diem'=> null,
-                'name'       => $o->ten_tour,
-                'code'       => "#{$o->ma_dat_tour} - {$o->ten_tour}",
-                'date'       => 'Đặt ngày ' . date('d/m/Y', strtotime($o->created_at)),
+            ->map(fn($inv) => [
+                'type'        => 'hoa_don',
+                'ma_hoa_don'  => $inv->ma_hoa_don,
+                'ma_dat_tour' => $inv->ma_dat_tour,
+                'ma_tour'     => $inv->ma_tour,
+                'ma_dia_diem' => null,
+                'name'        => "Hóa đơn #{$inv->ma_hoa_don} ({$inv->ten_tour})",
+                'code'        => "#{$inv->ma_hoa_don} - Đơn #{$inv->ma_dat_tour} - {$inv->ten_tour}",
+                'date'        => number_format((float) $inv->tong_tien, 0, ',', '.') . ' đ • ' . date('d/m/Y', strtotime($inv->created_at)),
             ]);
 
-        $samplePois = \App\Models\DiaDiem::where('trang_thai_duyet', 'da_duyet')
+        // 2. Danh sách Tour du lịch đang hoạt động
+        $tours = \App\Models\TourDuLich::where('trang_thai_duyet', 'da_duyet')
+            ->where('trang_thai', 1)
+            ->select('ma_tour', 'ten_tour', 'gia_nguoi_lon', 'so_ngay')
+            ->orderBy('ten_tour', 'asc')
+            ->get()
+            ->map(fn($t) => [
+                'type'        => 'tour',
+                'ma_hoa_don'  => null,
+                'ma_dat_tour' => null,
+                'ma_tour'     => $t->ma_tour,
+                'ma_dia_diem' => null,
+                'name'        => $t->ten_tour,
+                'code'        => "#{$t->ma_tour} - {$t->ten_tour}",
+                'date'        => ((int) ($t->so_ngay ?? 1)) . ' ngày • ' . number_format((float) ($t->gia_nguoi_lon ?? 0), 0, ',', '.') . ' đ/khách',
+            ]);
+
+        // 3. Danh sách Địa điểm đã duyệt
+        $places = \App\Models\DiaDiem::where('trang_thai_duyet', 'da_duyet')
             ->select('ma_dia_diem', 'ten_dia_diem', 'dia_chi')
-            ->take(5)
+            ->orderBy('ten_dia_diem', 'asc')
             ->get()
             ->map(fn($p) => [
-                'type'       => 'dia_diem',
-                'ma_tour'    => null,
-                'ma_dia_diem'=> $p->ma_dia_diem,
-                'name'       => $p->ten_dia_diem,
-                'code'       => "#POI-{$p->ma_dia_diem} - {$p->ten_dia_diem}",
-                'date'       => $p->dia_chi,
+                'type'        => 'dia_diem',
+                'ma_hoa_don'  => null,
+                'ma_dat_tour' => null,
+                'ma_tour'     => null,
+                'ma_dia_diem' => $p->ma_dia_diem,
+                'name'        => $p->ten_dia_diem,
+                'code'        => "#{$p->ma_dia_diem} - {$p->ten_dia_diem}",
+                'date'        => $p->dia_chi ?: 'Đà Nẵng',
             ]);
 
         return response()->json([
@@ -339,7 +371,10 @@ class BaoCaoLoiController extends Controller
                 'so_dien_thoai' => $nguoiDung->so_dien_thoai ?: 'Chưa cập nhật',
                 'email'         => $nguoiDung->email,
             ] : null,
-            'recent_items' => $recentOrders->concat($samplePois)->values(),
+            'places'       => $places,
+            'tours'        => $tours,
+            'invoices'     => $invoices,
+            'recent_items' => $invoices->take(5)->concat($places->take(5))->values(),
         ], 200);
     }
 

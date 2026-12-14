@@ -431,6 +431,7 @@ class NguoiDungController extends Controller
             $nguoiDungTonTai->update([
                 'ho_va_ten'     => $data['ho_va_ten'],
                 'so_dien_thoai' => $data['so_dien_thoai'] ?? $nguoiDungTonTai->so_dien_thoai,
+                'ngay_sinh'     => $data['ngay_sinh'] ?? $nguoiDungTonTai->ngay_sinh,
                 'mat_khau'      => $hashedPass,
                 'trang_thai'    => 1,
                 'is_kich_hoat'  => 0,
@@ -442,6 +443,7 @@ class NguoiDungController extends Controller
                 'ho_va_ten'     => $data['ho_va_ten'],
                 'email'         => $email,
                 'so_dien_thoai' => $data['so_dien_thoai'] ?? null,
+                'ngay_sinh'     => $data['ngay_sinh'] ?? null,
                 'mat_khau'      => $hashedPass,
                 'is_kich_hoat'  => 0,
                 'trang_thai'    => 1,
@@ -1139,18 +1141,112 @@ class NguoiDungController extends Controller
             ], 200);
         }
 
-        $nguoiDung->update([
-            'ho_va_ten'     => $request->ho_va_ten ?? $nguoiDung->ho_va_ten,
-            'so_dien_thoai' => $request->so_dien_thoai ?? $nguoiDung->so_dien_thoai,
-            'dia_chi'       => $request->dia_chi ?? $nguoiDung->dia_chi,
-            'anh_dai_dien'  => $request->anh_dai_dien ?? $nguoiDung->anh_dai_dien,
-            'ngay_sinh'     => $request->ngay_sinh ?? $nguoiDung->ngay_sinh,
+        // Kiểm tra dữ liệu đầu vào đầy đủ (trừ mật khẩu) và giới hạn ảnh đại diện <= 2MB
+        $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
+            'ho_va_ten'     => 'required|string|max:255',
+            'email'         => 'nullable|email|max:255',
+            'so_dien_thoai' => 'nullable|string|max:20',
+            'ngay_sinh'     => 'nullable|date|before_or_equal:today|after:1900-01-01',
+            'dia_chi'       => 'nullable|string|max:255',
+            'file_anh_dai_dien' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+        ], [
+            'ho_va_ten.required'        => 'Họ và tên không được để trống.',
+            'email.email'               => 'Địa chỉ email không đúng định dạng.',
+            'ngay_sinh.date'            => 'Ngày sinh không hợp lệ.',
+            'ngay_sinh.before_or_equal' => 'Ngày sinh không được lớn hơn ngày hiện tại.',
+            'file_anh_dai_dien.image'   => 'Tệp tải lên phải là hình ảnh hợp lệ.',
+            'file_anh_dai_dien.mimes'   => 'Ảnh đại diện chỉ hỗ trợ định dạng JPG, PNG hoặc WEBP.',
+            'file_anh_dai_dien.max'     => 'Dung lượng ảnh đại diện không được vượt quá 2MB.',
         ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'status'  => 0,
+                'message' => $validator->errors()->first(),
+            ], 200);
+        }
+
+        $updateData = [
+            'ho_va_ten' => trim((string) $request->input('ho_va_ten')),
+        ];
+
+        if ($request->filled('email')) {
+            $emailMoi = mb_strtolower(trim((string) $request->input('email')));
+            if ($emailMoi !== mb_strtolower((string) $nguoiDung->email)) {
+                $emailTrung = NguoiDung::withTrashed()
+                    ->where('email', $emailMoi)
+                    ->where('ma_nguoi_dung', '!=', $nguoiDung->ma_nguoi_dung)
+                    ->exists();
+                if ($emailTrung) {
+                    return response()->json([
+                        'status'  => 0,
+                        'message' => 'Địa chỉ email này đã được sử dụng bởi tài khoản khác!',
+                    ], 200);
+                }
+                $updateData['email'] = $emailMoi;
+            }
+        }
+
+        if ($request->has('so_dien_thoai')) {
+            $sdt = preg_replace('/\s+/', '', trim((string) $request->input('so_dien_thoai', '')));
+            $updateData['so_dien_thoai'] = $sdt !== '' ? $sdt : null;
+        }
+
+        if ($request->has('ngay_sinh')) {
+            $ngaySinh = trim((string) $request->input('ngay_sinh', ''));
+            $updateData['ngay_sinh'] = $ngaySinh !== '' ? $ngaySinh : null;
+        }
+
+        if ($request->has('dia_chi')) {
+            $diaChi = trim((string) $request->input('dia_chi', ''));
+            $updateData['dia_chi'] = ($diaChi !== '' && $diaChi !== 'Chưa cập nhật') ? $diaChi : null;
+        }
+
+        // Hỗ trợ tải tệp ảnh đại diện lên trực tiếp (tối đa 2MB, JPG/PNG/WEBP)
+        $avatarFile = $request->file('file_anh_dai_dien') ?? ($request->hasFile('anh_dai_dien') ? $request->file('anh_dai_dien') : null);
+        if ($avatarFile) {
+            if ($avatarFile->getSize() > 2 * 1024 * 1024) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Dung lượng ảnh đại diện không được vượt quá 2MB.',
+                ], 200);
+            }
+            $ext = strtolower($avatarFile->getClientOriginalExtension() ?: 'jpg');
+            if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                return response()->json([
+                    'status'  => 0,
+                    'message' => 'Ảnh đại diện chỉ hỗ trợ định dạng JPG, PNG hoặc WEBP.',
+                ], 200);
+            }
+            $uploadDir = public_path('uploads/avatars');
+            if (!is_dir($uploadDir)) {
+                mkdir($uploadDir, 0755, true);
+            }
+            $fileName = 'avatar_' . $nguoiDung->ma_nguoi_dung . '_' . time() . '_' . Str::random(6) . '.' . $ext;
+            $avatarFile->move($uploadDir, $fileName);
+
+            $this->xoaAnhDaiDienCu($nguoiDung->anh_dai_dien);
+            $updateData['anh_dai_dien'] = $request->getSchemeAndHttpHost() . '/uploads/avatars/' . $fileName;
+        } elseif ($request->boolean('xoa_anh_dai_dien')) {
+            $this->xoaAnhDaiDienCu($nguoiDung->anh_dai_dien);
+            $updateData['anh_dai_dien'] = null;
+        }
+
+        $nguoiDung->update($updateData);
+        $nguoiDung = $nguoiDung->fresh();
 
         return response()->json([
             'status'  => 1,
             'message' => 'Cập nhật thông tin hồ sơ thành công!',
-            'data'    => $nguoiDung,
+            'data'    => [
+                'ma_nguoi_dung' => $nguoiDung->ma_nguoi_dung,
+                'ho_va_ten'     => $nguoiDung->ho_va_ten,
+                'email'         => $nguoiDung->email,
+                'so_dien_thoai' => $nguoiDung->so_dien_thoai,
+                'ngay_sinh'     => $nguoiDung->ngay_sinh,
+                'dia_chi'       => $nguoiDung->dia_chi,
+                'anh_dai_dien'  => $nguoiDung->anh_dai_dien,
+            ],
         ], 200);
     }
 

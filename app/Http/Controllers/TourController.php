@@ -367,6 +367,8 @@ class TourController extends Controller
      */
     public function getDataCongKhai(Request $request)
     {
+        $this->dongBoTrangThaiDatTour();
+
         $query = TourDuLich::leftJoin('ho_so_doi_tacs', 'tour_du_lichs.ma_doi_tac', '=', 'ho_so_doi_tacs.ma_doi_tac')
             ->where('tour_du_lichs.trang_thai_duyet', 'da_duyet')
             ->where('tour_du_lichs.trang_thai', 1);
@@ -551,6 +553,8 @@ class TourController extends Controller
      */
     public function chiTietTour(Request $request)
     {
+        $this->dongBoTrangThaiDatTour();
+
         $id = $request->ma_tour ?? $request->id;
         $tour = TourDuLich::leftJoin('ho_so_doi_tacs', 'tour_du_lichs.ma_doi_tac', '=', 'ho_so_doi_tacs.ma_doi_tac')
             ->where('tour_du_lichs.ma_tour', $id)

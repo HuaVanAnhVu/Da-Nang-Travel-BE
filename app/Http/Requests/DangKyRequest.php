@@ -30,6 +30,11 @@ class DangKyRequest extends FormRequest
             $merged['so_dien_thoai'] = $sdt !== '' ? $sdt : null;
         }
 
+        if ($this->has('ngay_sinh') && is_string($this->ngay_sinh)) {
+            $ns = trim($this->ngay_sinh);
+            $merged['ngay_sinh'] = $ns !== '' ? $ns : null;
+        }
+
         if (!$this->filled('xac_nhan_mk')) {
             $confirm = $this->mat_khau_xac_nhan ?? $this->password_confirmation ?? null;
             if ($confirm !== null) {
@@ -48,6 +53,7 @@ class DangKyRequest extends FormRequest
             'ho_va_ten'     => 'required|string|max:255',
             'email'         => 'required|email|max:255',
             'so_dien_thoai' => 'nullable|string|max:20',
+            'ngay_sinh'     => 'nullable|date|before_or_equal:today|after:1900-01-01',
             'mat_khau'      => 'required|string|min:6',
             'xac_nhan_mk'   => 'nullable|same:mat_khau',
         ];
@@ -62,8 +68,11 @@ class DangKyRequest extends FormRequest
             'min'      => ':attribute phải có ít nhất :min ký tự.',
             'email'        => ':attribute không đúng định dạng email.',
             'unique'       => ':attribute đã tồn tại trên hệ thống.',
-            'email.unique' => 'Địa chỉ email này đã tồn tại trong bảng người dùng! Vui lòng chọn email khác hoặc đăng nhập.',
-            'same'         => ':attribute không khớp với mật khẩu.',
+            'email.unique'    => 'Địa chỉ email này đã tồn tại trong bảng người dùng! Vui lòng chọn email khác hoặc đăng nhập.',
+            'same'            => ':attribute không khớp với mật khẩu.',
+            'date'            => ':attribute không đúng định dạng ngày hợp lệ.',
+            'before_or_equal' => ':attribute không được lớn hơn ngày hiện tại.',
+            'after'           => ':attribute không hợp lệ.',
         ];
     }
 
@@ -73,6 +82,7 @@ class DangKyRequest extends FormRequest
             'ho_va_ten'     => 'Họ và tên',
             'email'         => 'Địa chỉ email',
             'so_dien_thoai' => 'Số điện thoại',
+            'ngay_sinh'     => 'Ngày sinh',
             'mat_khau'      => 'Mật khẩu',
             'xac_nhan_mk'   => 'Xác nhận mật khẩu',
         ];

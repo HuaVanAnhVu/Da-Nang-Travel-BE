@@ -111,6 +111,10 @@ class DoiTacDatTourController extends Controller
 
             $b->cong_thanh_toan = $tenCongTT;
             $b->phuong_thuc_thanh_toan = $phuongThuc;
+            $b->trang_thai_hoa_don = $hd ? $hd->trang_thai_hoa_don : null;
+            $b->het_han_giu_cho_ms = $b->het_han_giu_cho
+                ? \Carbon\Carbon::parse($b->het_han_giu_cho)->getTimestampMs()
+                : ($b->created_at ? \Carbon\Carbon::parse($b->created_at)->addMinutes(10)->getTimestampMs() : null);
             $b->ma_giao_dich = $hd && $hd->ma_giao_dich ? 'GD' . date('Ymd', strtotime($b->created_at)) . str_pad($hd->ma_giao_dich, 4, '0', STR_PAD_LEFT) : 'GD' . date('Ymd', strtotime($b->created_at)) . str_pad($b->ma_dat_tour, 4, '0', STR_PAD_LEFT);
             $b->ngay_thanh_toan = $hd && $hd->ngay_thanh_toan ? $hd->ngay_thanh_toan : $b->created_at;
 
@@ -420,10 +424,10 @@ class DoiTacDatTourController extends Controller
             });
 
             if ($order->ma_nguoi_dung) {
-                $noiDungTb = "Đơn đặt tour #{$order->ma_dat_tour} của bạn đã được đối tác {$doiTac->ten_cong_ty} xác nhận và xuất vé điện tử.";
+                $noiDungTb = "Đơn đặt tour #{$order->ma_dat_tour} của bạn đã được đối tác {$doiTac->ten_cong_ty} xác nhận thanh toán và xuất vé điện tử thành công.";
                 ThongBaoController::taoThongBao(
                     $order->ma_nguoi_dung,
-                    "Đơn #{$order->ma_dat_tour} đã được xác nhận",
+                    "Đặt tour thành công! Đơn #{$order->ma_dat_tour} đã xác nhận",
                     $noiDungTb,
                     'dat_tour',
                     'khach_hang'
@@ -488,6 +492,11 @@ class DoiTacDatTourController extends Controller
 
                 \App\Models\HoaDon::where('ma_dat_tour', $order->ma_dat_tour)
                     ->update(['trang_thai' => 'huy']);
+
+                if ($trangThaiCu !== 'da_huy' && $order->ma_lich_khoi_hanh && (int) $order->so_nguoi > 0) {
+                    \App\Models\LichKhoiHanh::where('ma_lich_khoi_hanh', $order->ma_lich_khoi_hanh)
+                        ->increment('so_cho_con_lai', (int) $order->so_nguoi);
+                }
 
                 \App\Models\NhatKyNghiepVu::create([
                     'ma_nguoi_thuc_hien' => $doiTac->ma_nguoi_dai_dien ?? 'ND01',
@@ -573,6 +582,16 @@ class DoiTacDatTourController extends Controller
                     'ly_do'              => "Quét QR Check-in hoàn tất đón khách đơn #{$order->ma_dat_tour}",
                 ]);
             });
+
+            if ($order->ma_nguoi_dung) {
+                ThongBaoController::taoThongBao(
+                    $order->ma_nguoi_dung,
+                    "Đơn #{$order->ma_dat_tour} đã hoàn tất check-in",
+                    "Chuyến đi đơn #{$order->ma_dat_tour} của bạn đã được check-in bởi {$doiTac->ten_cong_ty}. Chúc bạn có trải nghiệm tuyệt vời!",
+                    'dat_tour',
+                    'khach_hang'
+                );
+            }
 
             return response()->json([
                 'status'  => 1,
