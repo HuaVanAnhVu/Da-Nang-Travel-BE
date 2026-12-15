@@ -170,7 +170,7 @@ class ChiTietHoaDonSeeder extends Seeder
             [
                 'ma_chi_tiet'    => 'CTHD15',
                 'ma_hoa_don'     => 'HD09',
-                'ten_khoan_muc'  => 'Vé Tour Cố Đô Huế Từ Đà Nẵng (Người lớn)',
+                'ten_khoan_muc'  => 'Vé Tour Di Sản Xứ Quảng: Mỹ Sơn - Hội An Từ Đà Nẵng (Người lớn)',
                 'loai_khoan_muc' => 'gia_goc',
                 'loai_khach'     => 'nguoi_lon',
                 'so_luong'       => 1,

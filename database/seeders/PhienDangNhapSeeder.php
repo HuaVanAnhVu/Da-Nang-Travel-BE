@@ -216,10 +216,10 @@ class PhienDangNhapSeeder extends Seeder
             ['ND92', 'Edge 131 on Windows 11 (TP. Huế)', '113.167.54.92', 30, null, 16],
             ['ND95', 'Chrome 131 on Samsung Galaxy Z Flip6', '27.78.40.95', 30, null, 14],
             ['ND99', 'Safari on iPhone 15 (Hội An)', '113.176.132.99', 30, null, 12],
-            ['ND102', 'Chrome 131 on Android 14 (Duy Xuyên)', '14.177.95.102', 30, null, 9],
-            ['ND106', 'Safari on MacBook Air M3 (TP.HCM)', '115.75.188.106', 30, null, 6],
-            ['ND110', 'Chrome 131 on Windows 11 (Hà Nội)', '42.113.99.110', 30, null, 4],
-            ['ND115', 'Safari on iPhone 16 (Đà Nẵng)', '14.162.210.115', 30, null, 2],
+            ['ND90', 'Chrome 131 on Android 14 (Duy Xuyên)', '14.177.95.102', 30, null, 9],
+            ['ND94', 'Safari on MacBook Air M3 (TP.HCM)', '115.75.188.106', 30, null, 6],
+            ['ND98', 'Chrome 131 on Windows 11 (Hà Nội)', '42.113.99.110', 30, null, 4],
+            ['ND91', 'Safari on iPhone 16 (Đà Nẵng)', '14.162.210.115', 30, null, 2],
         ];
 
         foreach ($extraUsers as $idx => [$userId, $device, $ip, $ttlDays, $revokedHoursAgo, $createdHoursAgo]) {

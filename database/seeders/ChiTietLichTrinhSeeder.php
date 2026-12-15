@@ -297,8 +297,8 @@ class ChiTietLichTrinhSeeder extends Seeder
             // LT16: Hải Vân Quan - Đầm Lập An - Lăng Cô - Bạch Mã 2N1Đ (6 điểm)
             ['LT16', 'POI65',  1, 1, '07:30:00', '08:30:00', 20, 12000,      0.00, false, 'Ngắm vịnh Đà Nẵng từ cung đường biển Xuân Thiều'],
             ['LT16', 'POI167', 1, 2, '09:15:00', '10:45:00', 35, 18500,      0.00, true,  'Check-in di tích Hải Vân Quan trên đỉnh đèo Hải Vân'],
-            ['LT16', 'POI168', 1, 3, '11:15:00', '15:30:00', 25, 13000, 750000.00, true,  'Ăn trưa hàu sữa Lăng Cô & chụp ảnh mặt gương Đầm Lập An'],
-            ['LT16', 'POI169', 2, 1, '07:30:00', '13:30:00', 40, 24000, 360000.00, true,  'Trekking Hải Vọng Đài, Ngũ Hồ và Thác Đỗ Quyên VQG Bạch Mã'],
+            ['LT16', 'POI168', 1, 3, '11:15:00', '15:30:00', 25, 13000, 750000.00, true,  'Ngắm biển Nam Ô & ghềnh đá rêu xanh dưới chân đèo Hải Vân'],
+            ['LT16', 'POI169', 2, 1, '07:30:00', '13:30:00', 40, 24000, 360000.00, true,  'Săn mây Đỉnh Quế Tây Giang & khám phá rừng Pơ Mu cổ thụ'],
             ['LT16', 'POI170', 2, 2, '14:30:00', '16:30:00', 35, 19000,  90000.00, false, 'Đi đò qua Hồ Truồi viếng Thiền viện Trúc Lâm Bạch Mã'],
             ['LT16', 'POI32',  2, 3, '18:30:00', '20:30:00', 65, 52000, 900000.00, false, 'Về lại Đà Nẵng ăn tối hải sản tươi sống Bé Mặn'],
 

@@ -395,6 +395,35 @@ class TuyenDiemTourSeeder extends Seeder
                 ['thu_tu' => 3, 'ma_dia_diem' => 'POI166'], // Làng Cổ Lộc Yên Tiên Phước
                 ['thu_tu' => 4, 'ma_dia_diem' => 'POI164'], // Làng Bích Họa Tam Thanh & Biển Tam Thanh
             ],
+            'TOUR47' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI276'],
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI169'],
+            ],
+            'TOUR48' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI284'],
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI206'],
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI237'],
+            ],
+            'TOUR49' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI251'],
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI255'],
+            ],
+            'TOUR50' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI275'],
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI274'],
+            ],
+            'TOUR51' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI202'],
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI257'],
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI271'],
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI09'],
+            ],
+            'TOUR52' => [
+                ['thu_tu' => 1, 'ma_dia_diem' => 'POI268'],
+                ['thu_tu' => 2, 'ma_dia_diem' => 'POI269'],
+                ['thu_tu' => 3, 'ma_dia_diem' => 'POI290'],
+                ['thu_tu' => 4, 'ma_dia_diem' => 'POI04'],
+            ],
         ];
 
         foreach ($tourStops as $maTour => $stops) {

@@ -91,9 +91,9 @@ class ChinhSachHuyTourSeeder extends Seeder
             'TOUR36' => [[72, 100.00, $d20], [48, 70.00, $d20], [24, 50.00, $d20], [0, 0.00, $d20]],
             // Tour 37: Xứ Tiên Quảng Nam: Làng Cổ Lộc Yên Tiên Phước & Thánh Địa Mỹ Sơn
             'TOUR37' => [[72, 100.00, $d15], [48, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
-            // Tour 38: Hải Vân Quan - Đầm Lập An - Vịnh Lăng Cô & VQG Bạch Mã
+            // Tour 38: Hải Vân Quan - Ghềnh Đá Nam Ô - Rừng Pơ Mu Đỉnh Quế Tây Giang
             'TOUR38' => [[72, 100.00, $d15], [48, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
-            // Tour 39: Hành Hương Thiền Viện Trúc Lâm Bạch Mã Hồ Truồi & Vịnh Lăng Cô
+            // Tour 39: Hành Hương Tam Chùa Linh Ứng Đà Nẵng: Sơn Trà - Ngũ Hành Sơn - Bà Nà
             'TOUR39' => [[48, 100.00, $d15], [36, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],
             // Tour 40: Nghỉ Dưỡng Biển An Bàng - Biển Cửa Đại - Thưởng Trà Hội An
             'TOUR40' => [[48, 100.00, $d15], [36, 70.00, $d15], [24, 50.00, $d15], [0, 0.00, $d15]],

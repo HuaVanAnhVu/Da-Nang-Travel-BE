@@ -504,6 +504,12 @@ Route::prefix('khach-hang')->middleware('checkLogin')->group(function () {
         Route::post('/update',              [NguoiDungController::class, 'capNhatHoSoKhachHang']);
     });
 
+    // 8. Đăng Ký Trở Thành Đối Tác (Nâng cấp từ tài khoản Khách hàng)
+    Route::prefix('dang-ky-doi-tac')->group(function () {
+        Route::get('/trang-thai',           [DoiTacController::class, 'trangThaiDangKyDoiTac']);
+        Route::post('/gui-duyet',           [DoiTacController::class, 'dangKyDoiTacKhachHang']);
+    });
+
     Route::prefix('bao-mat')->group(function () {
         Route::get('/get-data',                 [NguoiDungController::class, 'getBaoMatKhachHang']);
         Route::post('/doi-mat-khau',            [NguoiDungController::class, 'doiMatKhauKhachHang']);
